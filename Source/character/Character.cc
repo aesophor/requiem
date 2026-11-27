@@ -71,7 +71,14 @@ void Character::update(const float delta) {
     return;
   }
 
+  syncGroundStateWithContacts();
   avoidSlidingDownSlope();
+
+  // Reset the air-dash limiter on ground. BeginContact alone misses this on
+  // slopes, where the feet never separate from the ground.
+  if (isOnGround(/*raycast=*/true) || _isOnGround) {
+    _hasDodgedMidair = false;
+  }
 
   // Flip the sprite and weapon fixture if needed.
   if (!_isFacingRight && !_bodySprite->isFlippedX()) {
@@ -671,6 +678,52 @@ void Character::clampLinearVelocity() {
   _body->SetLinearVelocity(velocity);
 }
 
+// Derive ground state from live contacts. The feet can touch several ground
+// edges at once, so the single-bool Begin/EndContact tracking goes stale.
+void Character::syncGroundStateWithContacts() {
+  if (!_body || !_fixtures[FixtureType::FEET]) {
+    return;
+  }
+
+  bool isTouchingGround = false;
+  float groundAngle = 0.0f;
+
+  for (b2ContactEdge* edge = _body->GetContactList(); edge; edge = edge->next) {
+    b2Contact* contact = edge->contact;
+    if (!contact->IsTouching() || !contact->IsEnabled()) {
+      continue;
+    }
+
+    b2Fixture* fixtureA = contact->GetFixtureA();
+    b2Fixture* fixtureB = contact->GetFixtureB();
+    b2Fixture* groundFixture = nullptr;
+    if (fixtureA == _fixtures[FixtureType::FEET]) {
+      groundFixture = fixtureB;
+    } else if (fixtureB == _fixtures[FixtureType::FEET]) {
+      groundFixture = fixtureA;
+    }
+    if (!groundFixture || groundFixture->GetFilterData().categoryBits != category_bits::kGround) {
+      continue;
+    }
+
+    isTouchingGround = true;
+
+    // Prefer the steepest edge so moveImpl() follows the incline.
+    if (auto shape = dynamic_cast<b2EdgeShape*>(groundFixture->GetShape())) {
+      const optional<float> slope = math_util::getSlope(shape->m_vertex1, shape->m_vertex2);
+      if (slope.has_value()) {
+        const float degree = math_util::rad2Deg(std::atan(*slope));
+        if (std::fabs(degree) > std::fabs(groundAngle)) {
+          groundAngle = degree;
+        }
+      }
+    }
+  }
+
+  _isOnGround = isTouchingGround;
+  _groundAngle = groundAngle;
+}
+
 void Character::avoidSlidingDownSlope() {
   if (isDodging() || isUsingSkill() || _isTakingDamage || _isTakingDamageFromTraps) {
     return;
@@ -680,7 +733,8 @@ void Character::avoidSlidingDownSlope() {
   if (isTryingToMoveRecently(kGracePeriodMs)) {
     _body->SetLinearDamping(0);
   } else {
-    const bool isReallyOnGround = isOnGround(/*raycast=*/true);
+    // The downward raycast misses on steep slopes; fall back to contacts.
+    const bool isReallyOnGround = isOnGround(/*raycast=*/true) || _isOnGround;
     _body->SetLinearDamping(isReallyOnGround ? numeric_limits<float>::infinity() : 0);
   }
 
@@ -800,7 +854,8 @@ void Character::dodgeForward() {
 }
 
 void Character::dodgeImpl(const Character::State dodgeState, const float rushPowerX, bool& isDodgingFlag) {
-  if (isDodging() || hasDodgedMidair() || isDoubleJumping() || isMovementDisallowed()) {
+  // Only enforce the one-air-dash limit while airborne.
+  if (isDodging() || (!isOnGround() && hasDodgedMidair()) || isDoubleJumping() || isMovementDisallowed()) {
     return;
   }
 

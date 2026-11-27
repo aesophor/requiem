@@ -364,6 +364,7 @@ class Character : public DynamicActor, public Importable {
 
   void moveImpl(const bool moveTowardsRight);
   void clampLinearVelocity();
+  void syncGroundStateWithContacts();
   void avoidSlidingDownSlope();
   bool isTryingToMoveRecently(const float gracePeriod) const;
   void setTryingToMoveRecently();
