@@ -45,8 +45,7 @@ GameMap::GameMap(b2World* world, Lighting* lighting, const string& tmxMapFilePat
       _tmxTiledMap{TMXTiledMap::create(tmxMapFilePath)},
       _tmxTiledMapFilePath{tmxMapFilePath},
       _bgmFilePath{_tmxTiledMap->getProperty("bgm").asString()},
-      _parallaxBackground{std::make_unique<ParallaxBackground>()},
-      _pathFinder{std::make_unique<SimplePathFinder>()} {}
+      _parallaxBackground{std::make_unique<ParallaxBackground>()} {}
 
 GameMap::~GameMap() {
   for (auto& actor : _dynamicActors) {
@@ -81,7 +80,6 @@ void GameMap::createObjects() {
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
 
   bodies = createRectangles("Platform", category_bits::kPlatform, true, kGroundFriction);
-  _tmxTiledMapPlatformBodies.insert(_tmxTiledMapPlatformBodies.end(), bodies.begin(), bodies.end());
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
 
   bodies = createPolylines("PivotMarker", category_bits::kPivotMarker, false, 0);

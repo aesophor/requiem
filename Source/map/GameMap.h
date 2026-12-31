@@ -19,7 +19,6 @@
 #include "item/Item.h"
 #include "map/Lighting.h"
 #include "map/ParallaxBackground.h"
-#include "map/PathFinder.h"
 #include "util/Logger.h"
 
 namespace requiem {
@@ -182,10 +181,8 @@ class GameMap final {
   inline bool isInBossFight() const { return _isInBossFight; }
   inline bool isGameOverOnPlayerKilled() const { return _isGameOverOnPlayerKilled; }
   inline const std::unordered_set<std::shared_ptr<DynamicActor>>& getDynamicActors() const { return _dynamicActors; }
-  inline const std::list<b2Body*> getTmxTiledMapPlatformBodies() const { return _tmxTiledMapPlatformBodies; }
   inline const std::vector<std::unique_ptr<GameMap::Portal>>& getPortals() const { return _portals; };
   inline ParallaxBackground& getParallaxBackground() { return *_parallaxBackground; }
-  inline PathFinder& getPathFinder() { return *_pathFinder; }
 
   float getWidth() const;
   float getHeight() const;
@@ -217,13 +214,11 @@ class GameMap final {
   bool _isGameOverOnPlayerKilled{true};
   std::vector<std::string> _execOnPlayerKilled;
   std::list<b2Body*> _tmxTiledMapBodies;
-  std::list<b2Body*> _tmxTiledMapPlatformBodies;
   std::unordered_set<std::shared_ptr<StaticActor>> _staticActors;
   std::unordered_set<std::shared_ptr<DynamicActor>> _dynamicActors;
   std::vector<std::unique_ptr<GameMap::Trigger>> _triggers;
   std::vector<std::unique_ptr<GameMap::Portal>> _portals;
   std::unique_ptr<ParallaxBackground> _parallaxBackground;
-  std::unique_ptr<PathFinder> _pathFinder;
 };
 
 template <typename ReturnType>
