@@ -94,7 +94,8 @@ bool isFeetOnSurface(Character& character) {
     }
 
     const auto categoryBits = other->GetFilterData().categoryBits;
-    if (categoryBits == category_bits::kGround || categoryBits == category_bits::kPlatform) {
+    if (categoryBits == category_bits::kPlatform ||
+        (categoryBits == category_bits::kGround && Character::isSupportedByContact(*contact, *feetFixture))) {
       return true;
     }
   }

@@ -34,14 +34,12 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
       b2Fixture* feetFixture = GetTargetFixture(category_bits::kFeet, fixtureA, fixtureB);
       b2Fixture* groundFixture = GetTargetFixture(category_bits::kGround, fixtureA, fixtureB);
 
-      if (feetFixture && groundFixture) {
+      // Bumping into the ground from below isn't landing. While dropping through
+      // a platform the feet are a sensor, whose contacts have no direction.
+      if (feetFixture && groundFixture &&
+          (feetFixture->IsSensor() || Character::isSupportedByContact(*contact, *feetFixture))) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
-        c->setOnGround(true);
-        c->setJumping(false);
-        c->setDoubleJumping(false);
-        c->setOnPlatform(false);
-        c->setDodgedMidair(false);
-        c->onFallToGroundOrPlatform();
+        c->landOnGround();
 
         b2EdgeShape* shape = dynamic_cast<b2EdgeShape*>(groundFixture->GetShape());
         if (shape) {

@@ -210,6 +210,13 @@ class Character : public DynamicActor, public Importable {
 
   inline bool isFacingRight() const { return _isFacingRight; }
   bool isOnGround(const bool raycast = false) const;
+
+  // Whether `contact` holds `feetFixture` up, i.e. the feet are on top of the
+  // other fixture rather than bumping into it from below or from the side.
+  static bool isSupportedByContact(const b2Contact& contact, const b2Fixture& feetFixture);
+  static b2Vec2 getContactNormalTowardsFeet(const b2Contact& contact, const b2Fixture& feetFixture);
+  void landOnGround();
+
   inline bool isJumping() const { return _isJumping; }
   inline bool isDoubleJumping() const { return _isDoubleJumping; }
   inline bool isOnPlatform() const { return _isOnPlatform; }

@@ -709,7 +709,8 @@ void Character::syncGroundStateWithContacts() {
     } else if (fixtureB == _fixtures[FixtureType::FEET]) {
       groundFixture = fixtureA;
     }
-    if (!groundFixture || groundFixture->GetFilterData().categoryBits != category_bits::kGround) {
+    if (!groundFixture || groundFixture->GetFilterData().categoryBits != category_bits::kGround ||
+        !isSupportedByContact(*contact, *_fixtures[FixtureType::FEET])) {
       continue;
     }
 
@@ -727,8 +728,40 @@ void Character::syncGroundStateWithContacts() {
     }
   }
 
+  // The feet may bump into an edge from below and then roll on top of it. It's
+  // still the same contact, so there won't be another BeginContact.
+  if (isTouchingGround && _isJumping && _body->GetLinearVelocity().y <= .01f) {
+    landOnGround();
+  }
+
   _isOnGround = isTouchingGround;
   _groundAngle = groundAngle;
+}
+
+bool Character::isSupportedByContact(const b2Contact& contact, const b2Fixture& feetFixture) {
+  if (contact.GetManifold()->pointCount == 0) {
+    return false;
+  }
+
+  constexpr float kMinSupportNormalY = .1f;
+  return getContactNormalTowardsFeet(contact, feetFixture).y > kMinSupportNormalY;
+}
+
+b2Vec2 Character::getContactNormalTowardsFeet(const b2Contact& contact, const b2Fixture& feetFixture) {
+  b2WorldManifold worldManifold;
+  contact.GetWorldManifold(&worldManifold);
+
+  // Box2D's normal points from fixture A to fixture B.
+  return contact.GetFixtureB() == &feetFixture ? worldManifold.normal : -worldManifold.normal;
+}
+
+void Character::landOnGround() {
+  _isOnGround = true;
+  _isJumping = false;
+  _isDoubleJumping = false;
+  _isOnPlatform = false;
+  _hasDodgedMidair = false;
+  onFallToGroundOrPlatform();
 }
 
 void Character::avoidSlidingDownSlope() {
@@ -745,9 +778,9 @@ void Character::avoidSlidingDownSlope() {
   if (isTryingToMoveRecently(isPlantedOnSlope ? 0 : kGracePeriodMs)) {
     _body->SetLinearDamping(0);
   } else {
-    // The downward raycast misses on steep slopes; fall back to contacts.
-    const bool isReallyOnGround = isOnGround(/*raycast=*/true) || _isOnGround;
-    _body->SetLinearDamping(isReallyOnGround ? numeric_limits<float>::infinity() : 0);
+    // Only trust contacts here. A raycast also hits ground that's merely close
+    // to the feet, and freezing the character there leaves it hanging mid-air.
+    _body->SetLinearDamping(_isOnGround ? numeric_limits<float>::infinity() : 0);
   }
 
   _isTryingToMoveRecently = false;
@@ -1478,8 +1511,14 @@ bool Character::isOnGround(const bool raycast) const {
   }
 
   constexpr auto kGroundCheckDistRatio = .019583f;  // Obtained through play-testing
-  const b2Vec2 src{_body->GetPosition()};
-  const b2Vec2 dst{src.x, src.y - _characterProfile.bodyWidth * kGroundCheckDistRatio};
+  const b2Vec2& bodyPos = _body->GetPosition();
+  const float bodyWidth = _characterProfile.bodyWidth;
+  const float bodyHeight = _characterProfile.bodyHeight;
+
+  // Start from the center of the feet: a slope between the feet and the center
+  // of the body is above the feet, so the character isn't standing on it.
+  const b2Vec2 src{bodyPos.x, bodyPos.y + (-bodyHeight / 2 + bodyWidth / 2) / kPpm};
+  const b2Vec2 dst{bodyPos.x, bodyPos.y - bodyWidth * kGroundCheckDistRatio};
 
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   return gmMgr->raycast(src, dst, category_bits::kGround);
