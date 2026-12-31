@@ -662,7 +662,7 @@ void Character::moveImpl(const bool moveTowardsRight) {
 
     b2Vec2 impulse{force, 0};
     if (_isOnGround) {
-      impulse = math_util::rotateCounterClockwise({force, 0}, _groundAngle);
+      impulse = math_util::rotateCounterClockwise({force, 0}, moveTowardsRight ? _moveRightAngle : _moveLeftAngle);
     }
 
     _body->ApplyLinearImpulseToCenter(impulse, true);
@@ -692,8 +692,13 @@ void Character::syncGroundStateWithContacts() {
     return;
   }
 
+  // Steeper than this, e.g. on the tip of an edge, we'd be pushed up a wall.
+  constexpr float kMaxMoveAngle = 60.0f;
+
   bool isTouchingGround = false;
   float groundAngle = 0.0f;
+  float minMoveAngle = kMaxMoveAngle;
+  float maxMoveAngle = -kMaxMoveAngle;
 
   for (b2ContactEdge* edge = _body->GetContactList(); edge; edge = edge->next) {
     b2Contact* contact = edge->contact;
@@ -703,20 +708,37 @@ void Character::syncGroundStateWithContacts() {
 
     b2Fixture* fixtureA = contact->GetFixtureA();
     b2Fixture* fixtureB = contact->GetFixtureB();
-    b2Fixture* groundFixture = nullptr;
+    b2Fixture* groundFixture = nullptr;  // or a platform
     if (fixtureA == _fixtures[FixtureType::FEET]) {
       groundFixture = fixtureB;
     } else if (fixtureB == _fixtures[FixtureType::FEET]) {
       groundFixture = fixtureA;
     }
-    if (!groundFixture || groundFixture->GetFilterData().categoryBits != category_bits::kGround ||
-        !isSupportedByContact(*contact, *_fixtures[FixtureType::FEET])) {
+    if (!groundFixture || !isSupportedByContact(*contact, *_fixtures[FixtureType::FEET])) {
+      continue;
+    }
+
+    const auto categoryBits = groundFixture->GetFilterData().categoryBits;
+    if (categoryBits != category_bits::kGround && categoryBits != category_bits::kPlatform) {
+      continue;
+    }
+
+    // The feet may touch several things at once, e.g. the lower tip of a slope
+    // and the platform below it. Following the slope would then push us into the
+    // platform, so follow whichever leads up the most in the direction of travel.
+    const b2Vec2 normal = getContactNormalTowardsFeet(*contact, *_fixtures[FixtureType::FEET]);
+    const float moveAngle = std::clamp(math_util::rad2Deg(std::atan2(-normal.x, normal.y)),
+                                       -kMaxMoveAngle, kMaxMoveAngle);
+    minMoveAngle = std::min(minMoveAngle, moveAngle);
+    maxMoveAngle = std::max(maxMoveAngle, moveAngle);
+
+    if (categoryBits != category_bits::kGround) {
       continue;
     }
 
     isTouchingGround = true;
 
-    // Prefer the steepest edge so moveImpl() follows the incline.
+    // Prefer the steepest edge, so that we don't slide down.
     if (auto shape = dynamic_cast<b2EdgeShape*>(groundFixture->GetShape())) {
       const optional<float> slope = math_util::getSlope(shape->m_vertex1, shape->m_vertex2);
       if (slope.has_value()) {
@@ -736,6 +758,8 @@ void Character::syncGroundStateWithContacts() {
 
   _isOnGround = isTouchingGround;
   _groundAngle = groundAngle;
+  _moveLeftAngle = minMoveAngle;
+  _moveRightAngle = maxMoveAngle;
 }
 
 bool Character::isSupportedByContact(const b2Contact& contact, const b2Fixture& feetFixture) {

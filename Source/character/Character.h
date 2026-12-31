@@ -462,6 +462,12 @@ class Character : public DynamicActor, public Importable {
 
   float _groundAngle{};
 
+  // Angles in which moveImpl() pushes this character to the left/right, so that
+  // it isn't pushed into anything that it stands on. See
+  // syncGroundStateWithContacts().
+  float _moveLeftAngle{};
+  float _moveRightAngle{};
+
   // Callbacks
   mutable std::mutex _cancelAttackCallbackIDsMutex;
   mutable std::mutex _inflictDamageCallbackIDsMutex;
