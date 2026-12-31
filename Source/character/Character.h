@@ -236,6 +236,9 @@ class Character : public DynamicActor, public Importable {
   inline void setJumping(bool jumping) { _isJumping = jumping; }
   inline void setDoubleJumping(bool doubleJumping) { _isDoubleJumping = doubleJumping; }
   inline void setOnPlatform(bool onPlatform) { _isOnPlatform = onPlatform; }
+  // For movement that doesn't go through moveLeft()/moveRight(), so that
+  // avoidSlidingDownSlope() doesn't take this character for an idle one.
+  inline void markTryingToMove() { setTryingToMoveRecently(); }
   inline void setDodgedMidair(bool dodgedMidair) { _hasDodgedMidair = dodgedMidair; }
   inline void setAttacking(bool attacking) { _isAttacking = attacking; }
   inline void setUsingSkill(bool usingSkill) { _isUsingSkill = usingSkill; }

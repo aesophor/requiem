@@ -130,6 +130,7 @@ bool Npc::removeFromMap() {
     return false;
   }
 
+  _npcController.resetNavigation();
   hideHintUI();
   _floatingHealthBar->getLayout()->removeFromParentAndCleanup(true);
   return true;
@@ -184,12 +185,14 @@ void Npc::onSetToKill() {
 void Npc::onKilled() {
   Character::onKilled();
 
+  _npcController.resetNavigation();
   _floatingHealthBar->setVisible(false);
 }
 
 void Npc::beforeMapChanged() {
   setLockedOnTarget(nullptr);
   _npcController.clearMoveDest();
+  _npcController.resetNavigation();
 
   if (_isKilled && _party && !_shouldRetainBodyIfKilled) {
     _party->dismiss(this, /*addToMap=*/false);
