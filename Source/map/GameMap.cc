@@ -45,7 +45,8 @@ GameMap::GameMap(b2World* world, Lighting* lighting, const string& tmxMapFilePat
       _tmxTiledMap{TMXTiledMap::create(tmxMapFilePath)},
       _tmxTiledMapFilePath{tmxMapFilePath},
       _bgmFilePath{_tmxTiledMap->getProperty("bgm").asString()},
-      _parallaxBackground{std::make_unique<ParallaxBackground>()} {}
+      _parallaxBackground{std::make_unique<ParallaxBackground>()},
+      _pathFinder{std::make_unique<PathFinder>()} {}
 
 GameMap::~GameMap() {
   for (auto& actor : _dynamicActors) {
@@ -81,6 +82,9 @@ void GameMap::createObjects() {
 
   bodies = createRectangles("Platform", category_bits::kPlatform, true, kGroundFriction);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
+
+  // The path finder is built from the three kinds of bodies above.
+  buildPathFinder();
 
   bodies = createPolylines("PivotMarker", category_bits::kPivotMarker, false, 0);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
@@ -312,6 +316,39 @@ list<b2Body*> GameMap::createPolylines(const string& layerName, const short cate
   }
 
   return bodies;
+}
+
+void GameMap::buildPathFinder() {
+  PathFinder::Geometry geometry;
+
+  for (const b2Body* body : _tmxTiledMapBodies) {
+    for (const b2Fixture* fixture = body->GetFixtureList(); fixture; fixture = fixture->GetNext()) {
+      const short categoryBits = fixture->GetFilterData().categoryBits;
+      const b2Shape* shape = fixture->GetShape();
+
+      if ((categoryBits == category_bits::kGround || categoryBits == category_bits::kWall) &&
+          shape->GetType() == b2Shape::e_edge) {
+        auto edge = static_cast<const b2EdgeShape*>(shape);
+        auto& segments = (categoryBits == category_bits::kGround) ? geometry.grounds : geometry.walls;
+        segments.push_back({body->GetWorldPoint(edge->m_vertex1), body->GetWorldPoint(edge->m_vertex2)});
+      } else if (categoryBits == category_bits::kPlatform && shape->GetType() == b2Shape::e_polygon) {
+        auto polygon = static_cast<const b2PolygonShape*>(shape);
+        if (polygon->m_count == 0) {
+          continue;
+        }
+        PathFinder::Rect rect;
+        rect.min = rect.max = body->GetWorldPoint(polygon->m_vertices[0]);
+        for (int i = 1; i < polygon->m_count; i++) {
+          const b2Vec2 point = body->GetWorldPoint(polygon->m_vertices[i]);
+          rect.min = b2Min(rect.min, point);
+          rect.max = b2Max(rect.max, point);
+        }
+        geometry.platforms.push_back(rect);
+      }
+    }
+  }
+
+  _pathFinder->build(geometry);
 }
 
 void GameMap::createTriggers() {

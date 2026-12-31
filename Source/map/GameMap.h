@@ -19,6 +19,7 @@
 #include "item/Item.h"
 #include "map/Lighting.h"
 #include "map/ParallaxBackground.h"
+#include "map/PathFinder.h"
 #include "util/Logger.h"
 
 namespace requiem {
@@ -183,6 +184,7 @@ class GameMap final {
   inline const std::unordered_set<std::shared_ptr<DynamicActor>>& getDynamicActors() const { return _dynamicActors; }
   inline const std::vector<std::unique_ptr<GameMap::Portal>>& getPortals() const { return _portals; };
   inline ParallaxBackground& getParallaxBackground() { return *_parallaxBackground; }
+  inline PathFinder& getPathFinder() { return *_pathFinder; }
 
   float getWidth() const;
   float getHeight() const;
@@ -194,6 +196,8 @@ class GameMap final {
   std::list<b2Body*> createPolylines(const std::string& layerName, const short categoryBits,
                                      const bool collidable, const float defaultFriction);
 
+  // Hands the Ground, Wall and Platform bodies over to `_pathFinder`.
+  void buildPathFinder();
   void createTriggers();
   void createPortals();
   void createNpcs();
@@ -219,6 +223,7 @@ class GameMap final {
   std::vector<std::unique_ptr<GameMap::Trigger>> _triggers;
   std::vector<std::unique_ptr<GameMap::Portal>> _portals;
   std::unique_ptr<ParallaxBackground> _parallaxBackground;
+  std::unique_ptr<PathFinder> _pathFinder;
 };
 
 template <typename ReturnType>
