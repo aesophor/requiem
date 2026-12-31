@@ -23,6 +23,45 @@ USING_NS_AX;
 
 namespace requiem {
 
+namespace {
+
+// Whether the feet are on top of a one-way ground, rather than on their way up through it.
+bool isAboveOneWayGround(const b2Fixture& feetFixture, const b2Fixture& groundFixture) {
+  // How deep the feet may be in the ground. Resting and landing take less than
+  // a centimeter; being caught deeper than this would visibly push them out.
+  constexpr float kMaxDepth = .02f;
+  // Faster than this, the character is still rising away from the ground.
+  constexpr float kMaxRisingSpeed = .3f;
+
+  const auto circle = static_cast<const b2CircleShape*>(feetFixture.GetShape());
+  const auto edge = static_cast<const b2EdgeShape*>(groundFixture.GetShape());
+  const b2Body* body = feetFixture.GetBody();
+
+  const b2Vec2 a = groundFixture.GetBody()->GetWorldPoint(edge->m_vertex1);
+  const b2Vec2 b = groundFixture.GetBody()->GetWorldPoint(edge->m_vertex2);
+  b2Vec2 normal = b2Cross(1.0f, b - a);
+  normal.Normalize();
+  if (normal.y < 0) {
+    normal = -normal;
+  }
+
+  const b2Vec2 center = body->GetWorldPoint(circle->m_p);
+  if (b2Dot(center - a, normal) <= 0) {
+    return false;
+  }
+
+  // Measure from the edge itself, as the feet may be resting on one of its ends.
+  const float t = b2Clamp(b2Dot(center - a, b - a) / b2DistanceSquared(a, b), 0.0f, 1.0f);
+  if (b2Distance(center, a + t * (b - a)) < circle->m_radius - kMaxDepth) {
+    return false;
+  }
+
+  const b2Vec2& velocity = body->GetLinearVelocity();
+  return velocity.y <= 0 || b2Dot(velocity, normal) <= kMaxRisingSpeed;
+}
+
+}  // namespace
+
 void WorldContactListener::BeginContact(b2Contact* contact) {
   b2Fixture* fixtureA = contact->GetFixtureA();
   b2Fixture* fixtureB = contact->GetFixtureB();
@@ -36,7 +75,9 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
 
       // Bumping into the ground from below isn't landing. While dropping through
       // a platform the feet are a sensor, whose contacts have no direction.
+      // Neither is passing through a one-way ground, see PreSolve().
       if (feetFixture && groundFixture &&
+          (!GameMap::isOneWayGround(*groundFixture) || isAboveOneWayGround(*feetFixture, *groundFixture)) &&
           (feetFixture->IsSensor() || Character::isSupportedByContact(*contact, *feetFixture))) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
         c->landOnGround();
@@ -406,6 +447,17 @@ void WorldContactListener::PreSolve(b2Contact* contact, const b2Manifold* oldMan
       contact->SetEnabled(playerPos.x > platformMinX &&
                           playerPos.x < platformMaxX &&
                           playerPos.y > platformPos.y + kPlatformLandingOffset);
+      break;
+    }
+    // The same for floating stairs. Bumping into them would stop the jump and
+    // shove the character sideways.
+    case category_bits::kFeet | category_bits::kGround: {
+      b2Fixture* feetFixture = GetTargetFixture(category_bits::kFeet, fixtureA, fixtureB);
+      b2Fixture* groundFixture = GetTargetFixture(category_bits::kGround, fixtureA, fixtureB);
+
+      if (GameMap::isOneWayGround(*groundFixture)) {
+        contact->SetEnabled(isAboveOneWayGround(*feetFixture, *groundFixture));
+      }
       break;
     }
     default:

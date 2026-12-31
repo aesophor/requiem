@@ -44,7 +44,9 @@ class PathFinder final {
 
   // The map's static collision geometry.
   struct Geometry {
-    std::vector<Segment> grounds;  // two-sided solid edges
+    // Two-sided solid edges. Characters can jump up through some of them (see
+    // GameMap::isOneWayGround()), but the path finder doesn't make use of that.
+    std::vector<Segment> grounds;
     std::vector<Segment> walls;    // two-sided solid edges
     std::vector<Rect> platforms;   // one-way: solid only when landing on top
     std::vector<Rect> hazards;     // not solid, but no link may touch them, e.g. spikes

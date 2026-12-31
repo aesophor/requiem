@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <numbers>
 #include <thread>
@@ -38,6 +39,13 @@ using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+// The user data of Ground fixtures that can be jumped through from below.
+constexpr uintptr_t kOneWayGroundTag = 1;
+
+}  // namespace
 
 GameMap::GameMap(b2World* world, Lighting* lighting, const string& tmxMapFilePath)
     : _world{world},
@@ -74,14 +82,14 @@ void GameMap::update(const float delta) {
 
 void GameMap::createObjects() {
   // Create box2d objects from layers.
-  list<b2Body*> bodies = createPolylines("Ground", category_bits::kGround, true, kGroundFriction);
-  _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
+  list<b2Body*> grounds = createPolylines("Ground", category_bits::kGround, true, kGroundFriction);
+  list<b2Body*> platforms = createRectangles("Platform", category_bits::kPlatform, true, kGroundFriction);
+  markOneWayGrounds(grounds, platforms);
+  _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), grounds);
 
-  bodies = createPolylines("Wall", category_bits::kWall, true, kWallFriction);
+  list<b2Body*> bodies = createPolylines("Wall", category_bits::kWall, true, kWallFriction);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
-
-  bodies = createRectangles("Platform", category_bits::kPlatform, true, kGroundFriction);
-  _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
+  _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), platforms);
 
   bodies = createPolylines("PivotMarker", category_bits::kPivotMarker, false, 0);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
@@ -314,6 +322,36 @@ list<b2Body*> GameMap::createPolylines(const string& layerName, const short cate
   }
 
   return bodies;
+}
+
+bool GameMap::isOneWayGround(const b2Fixture& groundFixture) {
+  return groundFixture.GetUserData().pointer == kOneWayGroundTag;
+}
+
+void GameMap::markOneWayGrounds(const list<b2Body*>& grounds, const list<b2Body*>& platforms) const {
+  // The maps are drawn by hand, so stairs may end slightly off the platform.
+  constexpr float kMaxDist = .03f;
+  constexpr float kMinSlopeDegree = 5.0f;
+
+  auto isAtPlatform = [&platforms](const b2Vec2& point) {
+    return std::any_of(platforms.begin(), platforms.end(), [&point](const b2Body* platform) {
+      const b2AABB& aabb = platform->GetFixtureList()->GetAABB(0);
+      return b2Distance(point, b2Clamp(point, aabb.lowerBound, aabb.upperBound)) <= kMaxDist;
+    });
+  };
+
+  for (b2Body* ground : grounds) {
+    b2Fixture* fixture = ground->GetFixtureList();
+    const auto edge = static_cast<const b2EdgeShape*>(fixture->GetShape());
+    const b2Vec2& a = edge->m_vertex1;
+    const b2Vec2& b = edge->m_vertex2;
+
+    const optional<float> slope = math_util::getSlope(a, b);
+    if (slope.has_value() && std::fabs(math_util::rad2Deg(std::atan(*slope))) >= kMinSlopeDegree &&
+        (isAtPlatform(a) || isAtPlatform(b))) {
+      fixture->GetUserData().pointer = kOneWayGroundTag;
+    }
+  }
 }
 
 void GameMap::buildPathFinder() {

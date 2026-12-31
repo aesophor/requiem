@@ -185,6 +185,9 @@ class GameMap final {
   inline ParallaxBackground& getParallaxBackground() { return *_parallaxBackground; }
   inline PathFinder& getPathFinder() { return *_pathFinder; }
 
+  // Whether `groundFixture` can be jumped through from below, like a platform.
+  static bool isOneWayGround(const b2Fixture& groundFixture);
+
   float getWidth() const;
   float getHeight() const;
 
@@ -195,6 +198,9 @@ class GameMap final {
   std::list<b2Body*> createPolylines(const std::string& layerName, const short categoryBits,
                                      const bool collidable, const float defaultFriction);
 
+  // Lets characters jump up through the slopes that lead to platforms, i.e.
+  // floating stairs. Any other slope is the surface of solid terrain.
+  void markOneWayGrounds(const std::list<b2Body*>& grounds, const std::list<b2Body*>& platforms) const;
   // Hands the Ground, Wall and Platform bodies over to `_pathFinder`.
   void buildPathFinder();
   void createTriggers();
