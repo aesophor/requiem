@@ -38,6 +38,8 @@ class NpcController final {
  private:
   void findNewLockedOnTargetFromParty(const Character* killedTarget);
   bool isTooFarAwayFromTarget(const Character* target) const;
+  bool isSafeToTeleportTo(Character* target) const;
+  b2Vec2 getTeleportPos(Character* target) const;
   // Why we're heading for a target. What we've learned about one kind of
   // target (its surface, being unreachable) says nothing about another.
   enum class NavTarget {
@@ -77,6 +79,7 @@ class NpcController final {
     float stepTimeout{};
     float landedTimer{};
 
+    std::optional<PathFinder::SurfaceId> lastSurface;  // that we stood on
     float standingTimer{};  // how long we've been on a known surface
     float offGraphTimer{};  // how long we've not been on any known surface
     bool isUnreachable{};
@@ -94,6 +97,10 @@ class NpcController final {
   void moveToTargetImpl(const float delta, const b2Vec2& targetPos, const float followDist,
                         Character* target, const NavTarget targetKind);
   void walkStraightTowards(const float delta, const b2Vec2& targetPos, const bool shouldJumpIfStucked);
+  void walkWithinSurface(const float delta, const PathFinder& pathFinder, const PathFinder::SurfaceId surface,
+                         const b2Vec2& targetPos, const bool canJumpIfStucked);
+  bool isHazardAhead(const bool towardsRight) const;
+  void stopBeforeLedge(const PathFinder& pathFinder);
   PathFinder* getPathFinder() const;
   void beginNavigationTick(const PathFinder* pathFinder, const b2Vec2& targetPos, const NavTarget targetKind);
   bool navigate(const float delta, PathFinder& pathFinder, const b2Vec2& targetPos, Character* target);
@@ -130,6 +137,7 @@ class NpcController final {
   std::function<void()> _onArrivalAtMoveDest;
 
   Navigation _nav;
+  float _teleportSafeTimer{};  // how long isSafeToTeleportTo() our leader has been true
   bool _isNavTicked{};  // whether moveToTarget() ran during the last update()
 
   // These outlive `_nav` being dropped whenever we stop moving to a target

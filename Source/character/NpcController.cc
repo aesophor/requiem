@@ -29,6 +29,9 @@ constexpr float kActivateRandomSkillInterval = 3.0f;
 
 // Navigation
 constexpr float kUnreachableTeleportDelay = 3.0f;
+constexpr float kMinTeleportSafeTime = .1f;
+constexpr float kTeleportHeight = .05f;
+constexpr float kStandingStillMaxSpeed = .05f;
 constexpr float kMinReplanInterval = .25f;
 constexpr float kUnreachableReplanInterval = 1.0f;
 constexpr int kMaxStepFailures = 3;
@@ -46,6 +49,7 @@ constexpr float kMinStandTime = .1f;
 constexpr float kMaxUnplannedAirTime = 2.0f;
 constexpr float kWalkOffTolerance = .15f;
 constexpr float kWaitMargin = .1f;
+constexpr float kLedgeStopDist = .15f;  // how far characters slide on after they stop walking
 constexpr float kWalkStraightMinDist = .2f;
 constexpr float kFacingDeadzone = .05f;
 constexpr float kTargetSurfaceDebounceTime = .1f;
@@ -132,6 +136,10 @@ void NpcController::update(const float delta) {
   _blockedStepTimer = std::max(0.f, _blockedStepTimer - delta);
   _replanCooldown = std::max(0.f, _replanCooldown - delta);
 
+  const auto party = _npc.getParty();
+  const bool isTeleportSafe = party && party->getLeader()->getBody() && isSafeToTeleportTo(party->getLeader());
+  _teleportSafeTimer = isTeleportSafe ? _teleportSafeTimer + kNavTimeStep : 0;
+
   if (_npc.isKilled() || _npc.isSetToKill() || _npc.isAttacking()) {
     return;
   }
@@ -164,10 +172,12 @@ void NpcController::update(const float delta) {
   } else if (_npc.getParty() &&
              !_npc.isWaitingForPartyLeader() &&
              (isTooFarAwayFromTarget(_npc.getParty()->getLeader()) ||
-              _nav.unreachableTimer > kUnreachableTeleportDelay)) {
+              _nav.unreachableTimer > kUnreachableTeleportDelay) &&
+             _teleportSafeTimer >= kMinTeleportSafeTime) {
     clearMoveDest();
     resetNavigation();
-    _npc.teleportToTarget(_npc.getParty()->getLeader());
+    _npc.teleportToTarget(getTeleportPos(_npc.getParty()->getLeader()));
+    _npc.getBody()->SetLinearVelocity({0, 0});
     _npc.getBody()->SetAwake(true);
   } else if (_moveDest.x || _moveDest.y) {
     moveToTarget(delta, _moveDest, kMoveDestFollowDist, NavTarget::MOVE_DEST);
@@ -194,6 +204,51 @@ void NpcController::findNewLockedOnTargetFromParty(const Character* killedTarget
       return;
     }
   }
+}
+
+// Not while `target` is mid-air (we may end up in the spikes that it's jumping
+// over), or while it's standing in a trap itself.
+bool NpcController::isSafeToTeleportTo(Character* target) const {
+  const PathFinder* pathFinder = getPathFinder();
+  if (!pathFinder || pathFinder->getNumSurfaces() == 0) {
+    return true;
+  }
+
+  const b2Vec2 feetPos = getFeetPos(*target);
+  if (pathFinder->isTouchingHazard(feetPos, target->getCharacterProfile().bodyWidth / 2.f / kPpm)) {
+    return false;
+  }
+
+  const optional<PathFinder::SurfaceId> surface = pathFinder->locateSurface(feetPos);
+  if (!surface) {
+    // Not somewhere that the graph knows, e.g. on top of a wall, so it has to
+    // be standing still. Otherwise it's mid-air, or stepping off a ledge.
+    return target->getBody()->GetLinearVelocity().Length() < kStandingStillMaxSpeed;
+  }
+  return isFeetOnSurface(*target) && !pathFinder->isHazardous(*surface);
+}
+
+// Next to `target`, but not at the very end of what it stands on: we'd fall off.
+b2Vec2 NpcController::getTeleportPos(Character* target) const {
+  b2Vec2 pos = target->getBody()->GetPosition();
+  const PathFinder* pathFinder = getPathFinder();
+  const optional<PathFinder::SurfaceId> surface =
+      pathFinder ? pathFinder->locateSurface(getFeetPos(*target)) : std::nullopt;
+  if (!surface) {
+    return pos;
+  }
+
+  float minX = pathFinder->getSurfaceMinX(*surface) + kWaitMargin;
+  float maxX = pathFinder->getSurfaceMaxX(*surface) - kWaitMargin;
+  if (minX > maxX) {
+    minX = maxX = (minX + maxX) / 2;
+  }
+  const float x = std::clamp(pos.x, minX, maxX);
+  if (x != pos.x) {
+    // A bit above the surface, as a circle rests higher on a slope.
+    pos = {x, pathFinder->getSurfaceY(*surface, x) + _npc.getCharacterProfile().bodyHeight / 2.f / kPpm + kTeleportHeight};
+  }
+  return pos;
 }
 
 bool NpcController::isTooFarAwayFromTarget(const Character* target) const {
@@ -237,8 +292,12 @@ void NpcController::moveToTargetImpl(const float delta, const b2Vec2& targetPos,
     return;
   }
 
+  // Once we're rolling over a ledge there's no way back either: stopping there
+  // would make us fall straight down instead of to where we've planned to land.
+  const bool isWalkingOff = pathFinder && _nav.hasPlan && _nav.hasReachedTakeoff;
+
   const b2Vec2& thisPos = body->GetPosition();
-  if (std::hypotf(targetPos.x - thisPos.x, targetPos.y - thisPos.y) <= followDist) {
+  if (!isWalkingOff && std::hypotf(targetPos.x - thisPos.x, targetPos.y - thisPos.y) <= followDist) {
     if (_onArrivalAtMoveDest) {
       std::invoke(_onArrivalAtMoveDest);
       _onArrivalAtMoveDest = nullptr;
@@ -247,6 +306,9 @@ void NpcController::moveToTargetImpl(const float delta, const b2Vec2& targetPos,
     _nav.hasPlan = false;
     _nav.isUnreachable = false;
     _nav.unreachableTimer = 0;
+    if (pathFinder) {
+      stopBeforeLedge(*pathFinder);
+    }
     return;
   }
 
@@ -259,7 +321,13 @@ void NpcController::moveToTargetImpl(const float delta, const b2Vec2& targetPos,
 void NpcController::walkStraightTowards(const float delta, const b2Vec2& targetPos, const bool shouldJumpIfStucked) {
   const b2Vec2& thisPos = _npc.getBody()->GetPosition();
   if (std::abs(targetPos.x - thisPos.x) > kWalkStraightMinDist) {
-    (thisPos.x > targetPos.x) ? _npc.moveLeft() : _npc.moveRight();
+    const bool isTargetOnTheRight = targetPos.x > thisPos.x;
+    if (isHazardAhead(isTargetOnTheRight)) {
+      _npc.getBody()->SetLinearVelocity({0, _npc.getBody()->GetLinearVelocity().y});
+      _npc.setFacingRight(isTargetOnTheRight);
+      return;
+    }
+    walk(_npc, isTargetOnTheRight);
   }
 
   // Sometimes when two Npcs are too close to each other,
@@ -269,6 +337,54 @@ void NpcController::walkStraightTowards(const float delta, const b2Vec2& targetP
 
   if (shouldJumpIfStucked) {
     jumpIfStucked(delta, kJumpCheckInterval);
+  }
+}
+
+// Like walkStraightTowards(), but stays on `surface`. A target that has just
+// jumped off it still counts as being on it until it lands. Going after it in
+// a straight line would make us walk off the ledge, e.g. into spikes.
+void NpcController::walkWithinSurface(const float delta, const PathFinder& pathFinder,
+                                      const PathFinder::SurfaceId surface, const b2Vec2& targetPos,
+                                      const bool canJumpIfStucked) {
+  float minX = pathFinder.getSurfaceMinX(surface) + kWaitMargin;
+  float maxX = pathFinder.getSurfaceMaxX(surface) - kWaitMargin;
+  if (minX > maxX) {
+    minX = maxX = (minX + maxX) / 2;
+  }
+
+  const float x = std::clamp(targetPos.x, minX, maxX);
+  const bool isTargetWithin = x == targetPos.x;
+  walkStraightTowards(delta, {x, targetPos.y}, /*shouldJumpIfStucked=*/canJumpIfStucked && isTargetWithin);
+  _npc.setFacingRight(targetPos.x > _npc.getBody()->GetPosition().x);
+}
+
+// Whether we're about to walk into a trap. False if we're already in one, so
+// that we get out of it.
+bool NpcController::isHazardAhead(const bool towardsRight) const {
+  const PathFinder* pathFinder = getPathFinder();
+  if (!pathFinder) {
+    return false;
+  }
+  const b2Vec2 feetPos = getFeetPos(_npc);
+  const b2Vec2 nextPos{feetPos.x + (towardsRight ? kLedgeStopDist : -kLedgeStopDist), feetPos.y};
+  const float feetRadius = _npc.getCharacterProfile().bodyWidth / 2.f / kPpm;
+  return pathFinder->isTouchingHazard(nextPos, feetRadius) && !pathFinder->isTouchingHazard(feetPos, feetRadius);
+}
+
+// Characters slide on for a bit after they stop walking, in particular on
+// platforms. Don't let that carry us over a ledge.
+void NpcController::stopBeforeLedge(const PathFinder& pathFinder) {
+  b2Body* body = _npc.getBody();
+  const float velocityX = body->GetLinearVelocity().x;
+  const optional<PathFinder::SurfaceId> surface = pathFinder.locateSurface(getFeetPos(_npc));
+  if (velocityX == 0 || !surface || !isFeetOnSurface(_npc)) {
+    return;
+  }
+
+  const float x = body->GetPosition().x;
+  const float dist = velocityX > 0 ? pathFinder.getSurfaceMaxX(*surface) - x : x - pathFinder.getSurfaceMinX(*surface);
+  if (dist < kLedgeStopDist) {
+    body->SetLinearVelocity({0, body->GetLinearVelocity().y});
   }
 }
 
@@ -359,22 +475,29 @@ bool NpcController::navigate(const float delta, PathFinder& pathFinder, const b2
 
     // We're either mid-air, or standing on something the graph doesn't know.
     // Replan after landing; until then do what we used to do, but don't let
-    // jumpIfStucked() fire during a plain fall.
+    // jumpIfStucked() fire during a plain fall. If we've just jumped, come
+    // back down to where we were rather than off its ledge.
     _nav.offGraphTimer += kNavTimeStep;
     if (_nav.offGraphTimer > kMaxUnplannedAirTime) {
       _nav.hasPlan = false;
     }
-    walkStraightTowards(delta, targetPos, _npc.isOnGround() || _nav.offGraphTimer > kMaxUnplannedAirTime);
+    if (_nav.lastSurface && _nav.offGraphTimer <= kMaxUnplannedAirTime && !isFeetOnSurface(_npc)) {
+      walkWithinSurface(delta, pathFinder, *_nav.lastSurface, targetPos, /*canJumpIfStucked=*/false);
+    } else {
+      walkStraightTowards(delta, targetPos, _npc.isOnGround() || _nav.offGraphTimer > kMaxUnplannedAirTime);
+    }
     return true;
   }
   _nav.standingTimer += kNavTimeStep;
   _nav.offGraphTimer = 0;
+  _nav.lastSurface = srcSurface;
 
   if (!dstSurface || *srcSurface == *dstSurface) {
     _nav.hasPlan = false;
     _nav.isUnreachable = false;
     _nav.unreachableTimer = 0;
-    return false;
+    walkWithinSurface(delta, pathFinder, *srcSurface, targetPos, /*canJumpIfStucked=*/true);
+    return true;
   }
 
   bool isPlanStale = false;  // still executable, but leads to the wrong surface
@@ -426,6 +549,7 @@ bool NpcController::navigate(const float delta, PathFinder& pathFinder, const b2
       waitForPath(delta, pathFinder, *srcSurface, targetPos);
     } else {
       _npc.setFacingRight(targetPos.x > feetPos.x);  // will replan in a moment
+      stopBeforeLedge(pathFinder);
     }
     return true;
   }
@@ -527,6 +651,8 @@ void NpcController::waitForPath(const float delta, const PathFinder& pathFinder,
   const float waitX = std::clamp(targetPos.x, minX, maxX);
   if (std::abs(waitX - thisX) > kWaitMargin) {
     walk(_npc, waitX > thisX);
+  } else {
+    stopBeforeLedge(pathFinder);
   }
   _npc.setFacingRight(targetPos.x > thisX);
 }
