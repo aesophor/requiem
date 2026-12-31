@@ -102,20 +102,6 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
       }
       break;
     }
-    case category_bits::kEnemy | category_bits::kCliffMarker: {
-      b2Fixture* bodyFixture = GetTargetFixture(category_bits::kEnemy, fixtureA, fixtureB);
-      if (bodyFixture) {
-        reinterpret_cast<Character*>(bodyFixture->GetUserData().pointer)->doubleJump();
-      }
-      break;
-    }
-    case category_bits::kNpc | category_bits::kCliffMarker: {
-      b2Fixture* bodyFixture = GetTargetFixture(category_bits::kNpc, fixtureA, fixtureB);
-      if (bodyFixture) {
-        reinterpret_cast<Character*>(bodyFixture->GetUserData().pointer)->doubleJump();
-      }
-      break;
-    }
 
     // Set enemy as player's current target (so player can inflict damage to enemy).
     case category_bits::kMeleeWeapon | category_bits::kEnemy: {

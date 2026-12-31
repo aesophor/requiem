@@ -36,7 +36,6 @@ inline constexpr short kPlatform = 2;
 inline constexpr short kFeet = 4;
 inline constexpr short kWall = 8;
 inline constexpr short kPivotMarker = 16;
-inline constexpr short kCliffMarker = 32;
 inline constexpr short kPortal = 64;
 inline constexpr short kInteractable = 128;
 

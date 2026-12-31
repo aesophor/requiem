@@ -89,9 +89,6 @@ void GameMap::createObjects() {
   bodies = createPolylines("PivotMarker", category_bits::kPivotMarker, false, 0);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
 
-  bodies = createPolylines("CliffMarker", category_bits::kCliffMarker, false, 0);
-  _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
-
   const Value locationNameProperty = _tmxTiledMap->getProperty("locationName");
   if (!locationNameProperty.isNull()) {
     _locationName = locationNameProperty.asString();

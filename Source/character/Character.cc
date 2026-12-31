@@ -797,14 +797,6 @@ void Character::jump() {
   _body->ApplyLinearImpulseToCenter({0, _characterProfile.jumpHeight}, true);
 }
 
-void Character::doubleJump() {
-  jump();
-
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
-    jump();
-  }, .25f);
-}
-
 void Character::jumpDown() {
   if (!_isOnPlatform || isJumpingDownDisallowed()) {
     return;

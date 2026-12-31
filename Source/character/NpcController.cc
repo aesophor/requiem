@@ -344,9 +344,9 @@ bool NpcController::navigate(const float delta, PathFinder& pathFinder, const b2
       }
 
       // Mid-air without having planned it. If that wasn't a knock-back, it
-      // was a cliff marker or jumpIfStucked() making us jump on the way to
-      // the takeoff point, which will happen again next time: count it
-      // against the step, so that we give up on it eventually.
+      // was jumpIfStucked() making us jump on the way to the takeoff point,
+      // which will happen again next time: count it against the step, so that
+      // we give up on it eventually.
       // (Still touching the ground: just a gap between two surfaces.)
       if (!isFeetOnSurface(_npc)) {
         if (!_npc.isMovementDisallowed()) {

@@ -37,7 +37,6 @@ class GameMap final {
     WALL,
     PLATFORM,
     PivotMarker,
-    CliffMarker,
     SIZE
   };
 

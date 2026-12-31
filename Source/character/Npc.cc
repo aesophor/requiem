@@ -34,12 +34,12 @@ namespace requiem {
 namespace {
 
 constexpr auto kAllyBodyCategoryBits = kNpc;
-constexpr auto kAllyBodyMaskBits = kFeet | kEnemy | kMeleeWeapon | kPivotMarker | kCliffMarker | kProjectile;
+constexpr auto kAllyBodyMaskBits = kFeet | kEnemy | kMeleeWeapon | kPivotMarker | kProjectile;
 constexpr auto kAllyFeetMaskBits = kGround | kPlatform | kWall | kItem | kPortal | kInteractable;
 constexpr auto kAllyWeaponMaskBits = kEnemy;
 
 constexpr auto kEnemyBodyCategoryBits = kEnemy;
-constexpr auto kEnemyBodyMaskBits = kFeet | kPlayer | kNpc | kMeleeWeapon | kPivotMarker | kCliffMarker | kProjectile;
+constexpr auto kEnemyBodyMaskBits = kFeet | kPlayer | kNpc | kMeleeWeapon | kPivotMarker | kProjectile;
 constexpr auto kEnemyFeetMaskBits = kGround | kPlatform | kWall | kItem | kInteractable;
 constexpr auto kEnemyWeaponMaskBits = kPlayer | kNpc;
 
