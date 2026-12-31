@@ -45,6 +45,13 @@ Character::Character(const fs::path& jsonFilePath)
   }
 }
 
+Character::~Character() {
+  // The pending callback of jumpDown() would touch a freed character.
+  if (_jumpDownCallbackId) {
+    CallbackManager::the().cancel(_jumpDownCallbackId);
+  }
+}
+
 bool Character::showOnMap(float x, float y) {
   if (_isShownOnMap || _isKilled) {
     return false;
@@ -798,10 +805,24 @@ void Character::jumpDown() {
     return;
   }
 
+  if (!_fixtures[FixtureType::FEET]) {
+    return;
+  }
+
+  // Already dropping. Restarting the timer would keep the feet non-solid for
+  // longer, long enough to fall through the ground below.
+  if (_jumpDownCallbackId) {
+    return;
+  }
+
   _fixtures[FixtureType::FEET]->SetSensor(true);
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
-    _fixtures[FixtureType::FEET]->SetSensor(false);
-  }, .25f);
+  _jumpDownCallbackId = CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+    _jumpDownCallbackId = 0;
+    // The body may have been destroyed in the meantime (killed, removed from the map).
+    if (_fixtures[FixtureType::FEET]) {
+      _fixtures[FixtureType::FEET]->SetSensor(false);
+    }
+  }, kJumpDownDuration);
 }
 
 void Character::crouch() {

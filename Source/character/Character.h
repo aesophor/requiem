@@ -140,7 +140,10 @@ class Character : public DynamicActor, public Importable {
     FIXTURE_SIZE
   };
 
-  virtual ~Character() override = default;
+  // How long the feet stay non-solid after jumpDown().
+  static constexpr float kJumpDownDuration{.25f};
+
+  virtual ~Character() override;
 
   virtual bool showOnMap(float x, float y) override;  // DynamicActor
   virtual bool removeFromMap() override;  // DynamicActor
@@ -455,6 +458,7 @@ class Character : public DynamicActor, public Importable {
   mutable std::mutex _inflictDamageCallbackIDsMutex;
   std::unordered_set<CallbackManager::CallbackId> _cancelAttackCallbackIDs;
   std::unordered_set<CallbackManager::CallbackId> _inflictDamageCallbackIDs;
+  CallbackManager::CallbackId _jumpDownCallbackId{};  // 0 if none is pending
 
   std::list<std::function<void ()>> _onKilledCallbacks;
 
