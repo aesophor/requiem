@@ -419,10 +419,9 @@ void WorldContactListener::PreSolve(b2Contact* contact, const b2Manifold* oldMan
       }
 
       // Enable contact if the player is about to land on the platform.
-      constexpr float kOffset = .18f;
       contact->SetEnabled(playerPos.x > platformMinX &&
                           playerPos.x < platformMaxX &&
-                          playerPos.y > platformPos.y + kOffset);
+                          playerPos.y > platformPos.y + kPlatformLandingOffset);
       break;
     }
     default:

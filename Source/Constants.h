@@ -21,6 +21,10 @@ inline constexpr float kBodyVolumeToMoveForceFactor = 0.0010416666666666667;
 inline constexpr float kGroundFriction = 2.5f;
 inline constexpr int kWallFriction = 0.01f;
 
+// A platform is solid for a character only while the character's body center
+// is this far above the platform's center (see WorldContactListener::PreSolve).
+inline constexpr float kPlatformLandingOffset = .18f;
+
 inline constexpr int kIconSize = 16;
 
 inline constexpr float kHintBubbleFxSpriteOffsetY = 45.0f;
