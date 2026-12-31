@@ -93,6 +93,7 @@ constexpr float kMinSlipperySlope = .57f;
 constexpr float kSlideTime = 4 * kTimeStep;
 
 constexpr float kSampleSpacing = .4f;
+constexpr float kSlopeSampleSpacing = .1f;
 constexpr int kMaxNumSamples = 7;
 constexpr int kMaxNumSubsteps = 16;
 
@@ -476,13 +477,30 @@ void PathFinder::LinkBuilder::addJumpLinks() {
         // by the time they get there. Slow characters only just make it onto
         // the ledge from there: they have to aim further in, to keep the
         // steering from slowing them down.
+        const float deepX = std::clamp(landingX + side * (moveSpeed / kAirSteerGain + .01f), landingMinX, landingMaxX);
+
+        // From along a slope. If it descends towards the ledge, the ledge may
+        // be out of reach from the slope's near end, but not from further up.
+        if (std::abs(si.b.y - si.a.y) > kMaxStepHeight) {
+          const float nearX = end.x - side * _clearance;
+          const int numSteps = static_cast<int>((takeoffMaxX - takeoffMinX) / kSlopeSampleSpacing) + 1;
+          for (int k = 0; k <= numSteps; k++) {
+            const float takeoffX = takeoffMinX + (takeoffMaxX - takeoffMinX) * k / numSteps;
+            const float dist = (nearX - takeoffX) * side;
+            const float airTime = getAirTime(end.y - _pf.getSurfaceY(i, takeoffX) - getPlatformReachBonus(j), numJumps);
+            if (dist >= 0 && airTime >= 0 && dist <= moveSpeed * airTime) {
+              candidates.push_back({takeoffX, landingX});
+              candidates.push_back({takeoffX, deepX});
+            }
+          }
+        }
+
         const float cornerRise = end.y + kSafetyMargin - _pf.getSurfaceY(i, end.x - side * _clearance);
         const float riseTime = getRiseTime(cornerRise);
         if (riseTime < 0) {
           continue;
         }
         const float standoff = _clearance + .02f + moveSpeed * riseTime;
-        const float deepX = std::clamp(landingX + side * (moveSpeed / kAirSteerGain + .01f), landingMinX, landingMaxX);
         for (const float extraDist : {0.f, .5f, 1.f}) {
           const float takeoffX = end.x - side * (standoff + extraDist * kTakeoffTolerance);
           if (takeoffX >= takeoffMinX && takeoffX <= takeoffMaxX) {
