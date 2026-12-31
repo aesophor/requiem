@@ -27,6 +27,16 @@ cmake_minimum_required(VERSION 3.20)
 
 set(APP_NAME requiem)
 
+# Xcode 27 rejects macOS deployment targets below 12.0, but axmol passes 10.15 by default.
+# FORCE is needed to override the -DCMAKE_OSX_DEPLOYMENT_TARGET given on the command line.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin"
+   AND NOT CMAKE_SYSTEM_NAME
+   AND NOT CMAKE_TOOLCHAIN_FILE
+   AND CMAKE_OSX_DEPLOYMENT_TARGET
+   AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 12.0)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
 project(${APP_NAME})
 
 if(XCODE)
