@@ -789,7 +789,9 @@ void Character::landOnGround() {
 }
 
 void Character::avoidSlidingDownSlope() {
-  if (isDodging() || isUsingSkill() || _isTakingDamage || _isTakingDamageFromTraps) {
+  // Don't interfere with being knocked back. Traps don't knock anyone back, and
+  // _isTakingDamageFromTraps stays set until the next hit by another character.
+  if (isDodging() || isUsingSkill() || _isTakingDamage) {
     return;
   }
 
