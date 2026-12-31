@@ -259,6 +259,7 @@ class PathFinder::LinkBuilder final {
                          const SurfaceId j, const float xj) const;
   bool isUsable(const SurfaceId surface) const;
   bool isRightUnderPlatform(const b2Vec2& end, const Rect& platform) const;
+  float getWallLipInset(const Surface& surface, const int end) const;
   float getRestFeetY(const SurfaceId surface, const float x) const;
   pair<float, float> getTakeoffRange(const SurfaceId surface) const;
   pair<float, float> getLandingRange(const SurfaceId surface) const;
@@ -283,6 +284,7 @@ class PathFinder::LinkBuilder final {
   vector<vector<SurfaceId>> _solidPieces;     // solid -> its surfaces, from left to right
   vector<vector<SurfaceId>> _platformPieces;  // platform -> its surfaces, from left to right
   vector<array<bool, 2>> _isEndJoined;        // surface -> whether its left/right end continues
+  vector<array<float, 2>> _wallLipInsets;     // surface -> see getWallLipInset(), for its left/right end
   vector<bool> _isSteepWall;                  // solid -> whether the circle slides along it
   set<pair<SurfaceId, SurfaceId>> _walkPairs;
   set<LinkKey> _linkKeys;
@@ -303,6 +305,7 @@ PathFinder::LinkBuilder::LinkBuilder(const PathFinder& pathFinder, const Ability
       _solidPieces(pathFinder._solids.size()),
       _platformPieces(pathFinder._geometry.platforms.size()),
       _isEndJoined(pathFinder._surfaces.size()),
+      _wallLipInsets(pathFinder._surfaces.size()),
       _isSteepWall(pathFinder._solids.size()) {
   for (SurfaceId i = 0; i < _pf.getNumSurfaces(); i++) {
     const Surface& s = _pf._surfaces[i];
@@ -311,6 +314,7 @@ PathFinder::LinkBuilder::LinkBuilder(const PathFinder& pathFinder, const Ability
     } else {
       _solidPieces[s.solid].push_back(i);
     }
+    _wallLipInsets[i] = {getWallLipInset(s, 0), getWallLipInset(s, 1)};
   }
 
   for (const Solid& solid : _pf._solids) {
@@ -1157,6 +1161,32 @@ bool PathFinder::LinkBuilder::isRightUnderPlatform(const b2Vec2& end, const Rect
   return end.x > platform.min.x && end.x < platform.max.x && depth > 0 && depth <= kMaxDepthUnderPlatform;
 }
 
+// A wall that hangs from the end of a ground may stick out above it. Feet
+// that come to rest on the tip of the wall aren't on the ground, so landings
+// must stay this far away from the end. 0 if there's no such wall.
+float PathFinder::LinkBuilder::getWallLipInset(const Surface& surface, const int end) const {
+  const b2Vec2& corner = end ? surface.b : surface.a;
+  float inset = 0;
+  for (const Solid& solid : _pf._solids) {
+    if (solid.isGround) {
+      continue;
+    }
+    for (const b2Vec2& tip : {solid.a, solid.b}) {
+      const float height = tip.y - corner.y;
+      if (std::abs(tip.x - corner.x) > kJoinTolerance || height <= 0 || height > kJoinTolerance) {
+        continue;
+      }
+      // How far the center of a circle that rests on the ground has to be
+      // from the tip for the two not to touch.
+      const float dy = _radius - height;
+      const float dx = std::sqrt(std::max(0.f, _radius * _radius - dy * dy));
+      const float overlap = end ? corner.x - tip.x : tip.x - corner.x;
+      inset = std::max(inset, dx + overlap + kInsetSlack);
+    }
+  }
+  return inset;
+}
+
 // By how much the contact with `platform` is enabled, see
 // WorldContactListener::PreSolve(). Disabled if negative.
 float PathFinder::LinkBuilder::getPlatformEnabledBy(const Rect& platform, const float feetY) const {
@@ -1180,7 +1210,8 @@ pair<float, float> PathFinder::LinkBuilder::getTakeoffRange(const SurfaceId surf
 pair<float, float> PathFinder::LinkBuilder::getLandingRange(const SurfaceId surface) const {
   const Surface& s = _pf._surfaces[surface];
   auto getInset = [&](const int end) {
-    return (s.isPlatform || _isEndJoined[surface][end]) ? kLandingInset : kLedgeLandingInset;
+    const float inset = (s.isPlatform || _isEndJoined[surface][end]) ? kLandingInset : kLedgeLandingInset;
+    return std::max(inset, _wallLipInsets[surface][end]);
   };
   return {s.a.x + getInset(0), s.b.x - getInset(1)};
 }
