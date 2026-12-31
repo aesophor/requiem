@@ -90,6 +90,12 @@ constexpr float kPlatformCatchMargin = .01f;
 // be caught or not.
 constexpr float kPlatformEdgeMargin = .02f;
 
+// How far the feet circle has to stay away from hazards.
+constexpr float kHazardMargin = .02f;
+// Surfaces are shared by all characters, so whether walking along one touches
+// a hazard is decided for feet of this radius (the most common ones).
+constexpr float kHazardFeetRadius = .06f;
+
 // Grounds at 30 degrees or more have a friction of 0.2 instead of 2.5.
 constexpr float kMinSlipperySlope = .57f;
 constexpr float kSlideTime = 4 * kTimeStep;
@@ -247,6 +253,7 @@ class PathFinder::LinkBuilder final {
   optional<Landing> simulate(const Launch& launch, const float targetX);
   Hit collide(const Launch& launch, const b2Vec2& previousCenter, b2Vec2& center, b2Vec2& velocity,
               Contact& contact) const;
+  bool isTouchingHazard(const b2Vec2& center) const;
   Launch makeJumpLaunch(const SurfaceId from, const float x, const float extraSpeedY, const bool isDoubleJump) const;
   float getPlatformEnabledBy(const Rect& platform, const float feetY) const;
   Proximity getProximity(const Solid& solid, const b2Vec2& center) const;
@@ -333,6 +340,7 @@ PathFinder::LinkBuilder::LinkBuilder(const PathFinder& pathFinder, const Ability
 void PathFinder::LinkBuilder::build() {
   _linkSet.links.clear();
   _linkSet.outLinks.assign(_pf._surfaces.size(), {});
+  _linkSet.hasHazardousLinks.assign(_pf._surfaces.size(), false);
 
   if (_radius > 0) {
     addWalkLinks();
@@ -649,6 +657,10 @@ void PathFinder::LinkBuilder::addJumpLink(const SurfaceId from, const float take
   }
 }
 
+bool PathFinder::LinkBuilder::isTouchingHazard(const b2Vec2& center) const {
+  return _pf.isTouchingHazard({center.x, center.y - _radius}, _radius);
+}
+
 PathFinder::LinkBuilder::Launch
 PathFinder::LinkBuilder::makeJumpLaunch(const SurfaceId from, const float x, const float extraSpeedY,
                                         const bool isDoubleJump) const {
@@ -734,6 +746,10 @@ void PathFinder::LinkBuilder::addDropThroughLinks() {
 }
 
 void PathFinder::LinkBuilder::addLink(const Step& step) {
+  if (_pf._surfaces[step.to].isHazardous) {
+    _linkSet.hasHazardousLinks[step.from] = true;
+    return;
+  }
   if (_linkKeys.insert(makeLinkKey(step)).second) {
     _linkSet.links.push_back(step);
   }
@@ -844,6 +860,8 @@ PathFinder::LinkBuilder::simulate(const Launch& launch, const float targetX) {
   bool canJumpAgain = launch.isDoubleJump;
   bool isOnCorner = false;
   int pendingPlatform = -1;  // one that may or may not have caught it on the way up
+  // Whoever already stands in a hazard should get out of it.
+  const bool shouldAvoidHazards = !_pf._surfaces[launch.from].isHazardous;
 
   for (int step = 0; step * kTimeStep < kMaxAirTime; step++) {
     // What the controller does before the world is stepped.
@@ -870,6 +888,10 @@ PathFinder::LinkBuilder::simulate(const Launch& launch, const float targetX) {
     // Character::jumpDown() makes the feet a sensor: they pass through everything.
     if (step < launch.numNonSolidSteps) {
       center += delta;
+      if (shouldAvoidHazards && isTouchingHazard(center)) {
+        _linkSet.hasHazardousLinks[launch.from] = true;
+        return std::nullopt;
+      }
       for (const NearbySolid& nearby : _nearbySolids) {
         if (!nearby.isWithinReach(center)) {
           continue;
@@ -938,6 +960,10 @@ PathFinder::LinkBuilder::simulate(const Launch& launch, const float targetX) {
       // Sliding along something changes the velocity.
       const b2Vec2 previous = center;
       center += (kTimeStep / numSubsteps) * velocity;
+      if (shouldAvoidHazards && isTouchingHazard(center)) {
+        _linkSet.hasHazardousLinks[launch.from] = true;
+        return std::nullopt;
+      }
 
       Contact contact{-1, false};
       switch (collide(launch, previous, center, velocity, contact)) {
@@ -1297,7 +1323,7 @@ void PathFinder::build(const Geometry& geometry) {
   vector<Surface> wholeSurfaces;
   for (int k = 0; k < static_cast<int>(_solids.size()); k++) {
     if (_solids[k].isWalkable) {
-      wholeSurfaces.push_back({_solids[k].a, _solids[k].b, false, 0, k, -1});
+      wholeSurfaces.push_back({_solids[k].a, _solids[k].b, false, 0, k, -1, false});
     }
   }
   for (int k = 0; k < static_cast<int>(geometry.platforms.size()); k++) {
@@ -1306,11 +1332,12 @@ void PathFinder::build(const Geometry& geometry) {
     const Rect& platform = geometry.platforms[k];
     if (platform.max.x - platform.min.x >= kMinSurfaceLength) {
       wholeSurfaces.push_back({{platform.min.x, platform.max.y}, {platform.max.x, platform.max.y},
-                               true, (platform.min.y + platform.max.y) / 2, -1, k});
+                               true, (platform.min.y + platform.max.y) / 2, -1, k, false});
     }
   }
 
-  // Split the surfaces wherever something blocks walking along them.
+  // Split the surfaces wherever something blocks walking along them, and
+  // around hazards.
   vector<float> splits;
   for (const Surface& whole : wholeSurfaces) {
     splits.clear();
@@ -1324,7 +1351,22 @@ void PathFinder::build(const Geometry& geometry) {
         splits.push_back(heights->xAtSurface);
       }
     }
+    const vector<pair<float, float>> hazardousRanges = getHazardousRanges(whole);
+    for (const auto& [minX, maxX] : hazardousRanges) {
+      splits.push_back(minX);
+      splits.push_back(maxX);
+    }
     std::sort(splits.begin(), splits.end());
+
+    auto addPiece = [&](Surface piece) {
+      for (const auto& [minX, maxX] : hazardousRanges) {
+        // Splits that would leave a tiny piece are skipped, so allow for that.
+        if (std::min(piece.b.x, maxX) - std::max(piece.a.x, minX) >= kMinSurfaceLength) {
+          piece.isHazardous = true;
+        }
+      }
+      _surfaces.push_back(piece);
+    };
 
     Surface piece = whole;
     for (const float x : splits) {
@@ -1332,12 +1374,43 @@ void PathFinder::build(const Geometry& geometry) {
         continue;
       }
       piece.b = {x, getLineY(whole.a, whole.b, x)};
-      _surfaces.push_back(piece);
+      addPiece(piece);
       piece.a = piece.b;
     }
     piece.b = whole.b;
-    _surfaces.push_back(piece);
+    addPiece(piece);
   }
+}
+
+bool PathFinder::isTouchingHazard(const b2Vec2& feetPos, const float feetRadius) const {
+  const b2Vec2 center{feetPos.x, feetPos.y + feetRadius};
+  const float minDist = feetRadius + kHazardMargin;
+  for (const Rect& hazard : _geometry.hazards) {
+    const b2Vec2 closest = b2Clamp(center, hazard.min, hazard.max);
+    if ((center - closest).LengthSquared() < minDist * minDist) {
+      return true;
+    }
+  }
+  return false;
+}
+
+vector<pair<float, float>> PathFinder::getHazardousRanges(const Surface& surface) const {
+  constexpr float kReach = kHazardFeetRadius + kHazardMargin;
+  vector<pair<float, float>> ranges;
+  for (const Rect& hazard : _geometry.hazards) {
+    const float minX = std::max(surface.a.x, hazard.min.x - kReach);
+    const float maxX = std::min(surface.b.x, hazard.max.x + kReach);
+    if (minX >= maxX) {
+      continue;
+    }
+    const float y0 = getLineY(surface.a, surface.b, minX);
+    const float y1 = getLineY(surface.a, surface.b, maxX);
+    if (hazard.max.y >= std::min(y0, y1) - kHazardMargin &&
+        hazard.min.y <= std::max(y0, y1) + 2 * kHazardFeetRadius + kHazardMargin) {
+      ranges.push_back({minX, maxX});
+    }
+  }
+  return ranges;
 }
 
 optional<PathFinder::SurfaceId> PathFinder::locateSurface(const b2Vec2& feetPos) const {
@@ -1505,7 +1578,8 @@ bool PathFinder::hasLinksFrom(const SurfaceId surface, const Ability& ability) {
     return false;
   }
   const LinkSet& linkSet = getLinkSet(ability);
-  return static_cast<size_t>(surface) < linkSet.outLinks.size() && !linkSet.outLinks[surface].empty();
+  return static_cast<size_t>(surface) < linkSet.outLinks.size() &&
+      (!linkSet.outLinks[surface].empty() || linkSet.hasHazardousLinks[surface]);
 }
 
 uint32_t PathFinder::nextGeneration() {

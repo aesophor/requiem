@@ -83,9 +83,6 @@ void GameMap::createObjects() {
   bodies = createRectangles("Platform", category_bits::kPlatform, true, kGroundFriction);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
 
-  // The path finder is built from the three kinds of bodies above.
-  buildPathFinder();
-
   bodies = createPolylines("PivotMarker", category_bits::kPivotMarker, false, 0);
   _tmxTiledMapBodies.splice(_tmxTiledMapBodies.end(), bodies);
 
@@ -95,6 +92,10 @@ void GameMap::createObjects() {
   }
 
   createTriggers();
+
+  // The path finder is built from the grounds, walls, platforms and triggers.
+  buildPathFinder();
+
   createPortals();
   createChests();
   createNpcs();
@@ -342,6 +343,18 @@ void GameMap::buildPathFinder() {
         }
         geometry.platforms.push_back(rect);
       }
+    }
+  }
+
+  // Triggers that hurt whoever touches them, e.g. spikes.
+  for (const auto& trigger : _triggers) {
+    if (trigger->getDamage() <= 0) {
+      continue;
+    }
+    for (const b2Fixture* fixture = trigger->getBody()->GetFixtureList(); fixture; fixture = fixture->GetNext()) {
+      b2AABB aabb;
+      fixture->GetShape()->ComputeAABB(&aabb, trigger->getBody()->GetTransform(), 0);
+      geometry.hazards.push_back({aabb.lowerBound, aabb.upperBound});
     }
   }
 

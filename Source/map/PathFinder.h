@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <box2d/b2_math.h>
@@ -46,6 +47,7 @@ class PathFinder final {
     std::vector<Segment> grounds;  // two-sided solid edges
     std::vector<Segment> walls;    // two-sided solid edges
     std::vector<Rect> platforms;   // one-way: solid only when landing on top
+    std::vector<Rect> hazards;     // not solid, but no link may touch them, e.g. spikes
   };
 
   // What a character's body can do. Filled from the game's real numbers
@@ -123,6 +125,11 @@ class PathFinder final {
   inline int getNumSurfaces() const { return static_cast<int>(_surfaces.size()); }
   inline bool isValidSurface(const SurfaceId surface) const { return surface >= 0 && surface < getNumSurfaces(); }
   inline bool isPlatform(const SurfaceId surface) const { return _surfaces[surface].isPlatform; }
+  // Whether a feet circle whose lowest point is at `feetPos` touches a hazard,
+  // or is about to.
+  bool isTouchingHazard(const b2Vec2& feetPos, const float feetRadius) const;
+  // Whether standing on `surface` means touching a hazard.
+  inline bool isHazardous(const SurfaceId surface) const { return _surfaces[surface].isHazardous; }
   inline float getSurfaceMinX(const SurfaceId surface) const { return _surfaces[surface].a.x; }
   inline float getSurfaceMaxX(const SurfaceId surface) const { return _surfaces[surface].b.x; }
   // The surface's height at `x` (clamped to the surface's extent).
@@ -131,6 +138,8 @@ class PathFinder final {
   // Whether `ability` can leave `surface` at all. It can't if the path finder
   // doesn't trust the surface to hold the character, e.g. a platform so thin
   // that the one-way rule barely enables the contact for a short body.
+  // Returns true if the only ways off it lead through a hazard: it's better to
+  // stay there.
   bool hasLinksFrom(const SurfaceId surface, const Ability& ability);
 
   // For tests and debugging: every link that `ability` can use.
@@ -153,12 +162,14 @@ class PathFinder final {
     float platformCenterY;  // platforms only
     int solid;     // index into `_solids`, or -1 for platforms
     int platform;  // index into `_geometry.platforms`, or -1 for grounds
+    bool isHazardous;  // walking along it means touching a hazard
   };
 
   // The links of one `Ability`.
   struct LinkSet {
     std::vector<Step> links;
     std::vector<std::vector<int>> outLinks;  // surface -> indices into `links`
+    std::vector<bool> hasHazardousLinks;     // surface -> whether a way off it was dropped because of a hazard
   };
 
   // Builds a `LinkSet` by simulating the feet circle (see PathFinder.cc).
@@ -175,6 +186,10 @@ class PathFinder final {
   // above the surface (extended as a line) somewhere within [x0, x1].
   bool isBandBlocked(const Surface& surface, float x0, float x1,
                      const float bandTop, const int ignoredSolid) const;
+
+  // Returns the parts of `surface` where the feet would touch a hazard, as
+  // ranges of x.
+  std::vector<std::pair<float, float>> getHazardousRanges(const Surface& surface) const;
 
   uint32_t _generation;
   Geometry _geometry;
