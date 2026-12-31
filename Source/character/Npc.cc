@@ -132,6 +132,7 @@ bool Npc::removeFromMap() {
 
   hideHintUI();
   _floatingHealthBar->getLayout()->removeFromParentAndCleanup(true);
+  return true;
 }
 
 void Npc::defineBody(b2BodyType bodyType, float x, float y,
