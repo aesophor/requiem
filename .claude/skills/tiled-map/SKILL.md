@@ -53,7 +53,7 @@ map.setProperty("bgm", "Music/Breeze.mp3");
 
 | Object layer | Shape | Required properties |
 |---|---|---|
-| Ground, Wall, PivotMarker, CliffMarker | polyline | |
+| Ground, Wall, PivotMarker | polyline | |
 | Platform | rectangle | |
 | Portal | rectangle | destMap, destPortalID, willInteractOnContact, shouldAdjustOffsetX, isLocked |
 | Trigger | rectangle | cmds, canBeTriggeredOnlyOnce, canBeTriggeredOnlyByPlayer, shouldBlockWhileInBossFight, controlHintText, damage |

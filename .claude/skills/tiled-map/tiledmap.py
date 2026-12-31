@@ -21,7 +21,7 @@ REQUIRED = {
     "Chest": ("items",),
     "AnimatedObjects": ("textureResDir", "framesName", "frameInterval"),
 }
-POLYLINES = ("Ground", "Wall", "PivotMarker", "CliffMarker")
+POLYLINES = ("Ground", "Wall", "PivotMarker")
 RECTS = ("Platform", "Portal", "Trigger")
 
 
