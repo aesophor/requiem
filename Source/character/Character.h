@@ -140,7 +140,8 @@ class Character : public DynamicActor, public Importable {
     FIXTURE_SIZE
   };
 
-  // How long the feet stay non-solid after jumpDown().
+  // How long the feet (on a platform) or the one-way ground below them stay
+  // non-solid after jumpDown().
   static constexpr float kJumpDownDuration{.25f};
 
   virtual ~Character() override;
@@ -221,6 +222,8 @@ class Character : public DynamicActor, public Importable {
   inline bool isJumping() const { return _isJumping; }
   inline bool isDoubleJumping() const { return _isDoubleJumping; }
   inline bool isOnPlatform() const { return _isOnPlatform; }
+  // Whether one-way grounds aren't solid for this character at the moment.
+  inline bool isDroppingThroughGround() const { return _isDroppingThroughGround; }
   inline bool isDodging() const { return _isDodgingBackward || _isDodgingForward; }
   inline bool isDodgingBackward() const { return _isDodgingBackward; }
   inline bool isDodgingForward() const { return _isDodgingForward; }
@@ -378,6 +381,7 @@ class Character : public DynamicActor, public Importable {
   void moveImpl(const bool moveTowardsRight);
   void clampLinearVelocity();
   void syncGroundStateWithContacts();
+  bool canLandBelowOneWayGround() const;
   void avoidSlidingDownSlope();
   bool isTryingToMoveRecently(const float gracePeriod) const;
   void setTryingToMoveRecently();
@@ -438,6 +442,8 @@ class Character : public DynamicActor, public Importable {
   bool _isJumping{};
   bool _isDoubleJumping{};
   bool _isOnPlatform{};
+  bool _isOnOneWayGround{};  // and on nothing else, see GameMap::isOneWayGround()
+  bool _isDroppingThroughGround{};
   bool _isGettingUpFromFalling{};
   bool _isDodgingBackward{};
   bool _isDodgingForward{};

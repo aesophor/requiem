@@ -25,13 +25,18 @@ namespace requiem {
 
 namespace {
 
-// Whether the feet are on top of a one-way ground, rather than on their way up through it.
-bool isAboveOneWayGround(const b2Fixture& feetFixture, const b2Fixture& groundFixture) {
+// Whether the feet are on top of a one-way ground, rather than on their way
+// up or down through it.
+bool isOnTopOfOneWayGround(const b2Fixture& feetFixture, const b2Fixture& groundFixture) {
   // How deep the feet may be in the ground. Resting and landing take less than
   // a centimeter; being caught deeper than this would visibly push them out.
   constexpr float kMaxDepth = .02f;
   // Faster than this, the character is still rising away from the ground.
   constexpr float kMaxRisingSpeed = .3f;
+
+  if (reinterpret_cast<const Character*>(feetFixture.GetUserData().pointer)->isDroppingThroughGround()) {
+    return false;
+  }
 
   const auto circle = static_cast<const b2CircleShape*>(feetFixture.GetShape());
   const auto edge = static_cast<const b2EdgeShape*>(groundFixture.GetShape());
@@ -77,7 +82,7 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
       // a platform the feet are a sensor, whose contacts have no direction.
       // Neither is passing through a one-way ground, see PreSolve().
       if (feetFixture && groundFixture &&
-          (!GameMap::isOneWayGround(*groundFixture) || isAboveOneWayGround(*feetFixture, *groundFixture)) &&
+          (!GameMap::isOneWayGround(*groundFixture) || isOnTopOfOneWayGround(*feetFixture, *groundFixture)) &&
           (feetFixture->IsSensor() || Character::isSupportedByContact(*contact, *feetFixture))) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
         c->landOnGround();
@@ -450,7 +455,7 @@ void WorldContactListener::PreSolve(b2Contact* contact, const b2Manifold* oldMan
       b2Fixture* groundFixture = GetTargetFixture(category_bits::kGround, fixtureA, fixtureB);
 
       if (GameMap::isOneWayGround(*groundFixture)) {
-        contact->SetEnabled(isAboveOneWayGround(*feetFixture, *groundFixture));
+        contact->SetEnabled(isOnTopOfOneWayGround(*feetFixture, *groundFixture));
       }
       break;
     }

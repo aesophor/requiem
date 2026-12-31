@@ -42,6 +42,9 @@ class GameMapManager final {
   void destroyGameMap();
   bool raycast(const b2Vec2& src, const b2Vec2& dst, const short categoryBitsToStop,
                const bool shouldDrawLine = false) const;
+  // Returns the fixture closest to `src` that `filter` accepts, or nullptr.
+  const b2Fixture* raycastClosest(const b2Vec2& src, const b2Vec2& dst,
+                                  const std::function<bool (const b2Fixture&)>& filter) const;
 
   std::optional<std::string> getTmxMapFilePathByMapAlias(const std::string& mapAlias) const;
 

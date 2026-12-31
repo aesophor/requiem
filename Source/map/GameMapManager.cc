@@ -177,6 +177,20 @@ bool GameMapManager::raycast(const b2Vec2& src, const b2Vec2& dst, const short c
   return cb.hasHit();
 }
 
+const b2Fixture* GameMapManager::raycastClosest(const b2Vec2& src, const b2Vec2& dst,
+                                               const function<bool (const b2Fixture&)>& filter) const {
+  const b2Fixture* closest = nullptr;
+  B2RayCastCallback cb{[&](b2Fixture* fixture, const b2Vec2&, const b2Vec2&, float fraction) -> float {
+    if (!filter(*fixture)) {
+      return -1;
+    }
+    closest = fixture;
+    return fraction;  // only look for closer ones from now on
+  }};
+  _world->RayCast(&cb, src, dst);
+  return closest;
+}
+
 optional<string> GameMapManager::getTmxMapFilePathByMapAlias(const string& mapAlias) const {
   const auto it = _mapAliasToTmxMapFilePath.find(mapAlias);
   return it != _mapAliasToTmxMapFilePath.end() ? it->second : optional<string>{std::nullopt};

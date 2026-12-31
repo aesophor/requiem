@@ -12,6 +12,8 @@
 #include "character/Player.h"
 #include "combat/ComboSystem.h"
 #include "gameplay/ExpPointTable.h"
+#include "map/GameMap.h"
+#include "map/GameMapManager.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "util/AxUtil.h"
@@ -201,6 +203,7 @@ void Character::defineBody(b2BodyType bodyType,
   if (_body) {
     destroyBody();
   }
+  _isDroppingThroughGround = false;
 
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   B2BodyBuilder bodyBuilder{gmMgr->getWorld()};
@@ -697,6 +700,7 @@ void Character::syncGroundStateWithContacts() {
 
   bool isTouchingGround = false;
   bool isTouchingPlatform = false;
+  bool isTouchingSolidGround = false;  // i.e. not one-way
   float groundAngle = 0.0f;
   float minMoveAngle = kMaxMoveAngle;
   float maxMoveAngle = -kMaxMoveAngle;
@@ -739,6 +743,7 @@ void Character::syncGroundStateWithContacts() {
     }
 
     isTouchingGround = true;
+    isTouchingSolidGround = isTouchingSolidGround || !GameMap::isOneWayGround(*groundFixture);
 
     // Prefer the steepest edge, so that we don't slide down.
     if (auto shape = dynamic_cast<b2EdgeShape*>(groundFixture->GetShape())) {
@@ -765,6 +770,8 @@ void Character::syncGroundStateWithContacts() {
   }
 
   _isOnGround = isTouchingGround;
+  _isOnPlatform = isTouchingPlatform && !isTouchingSolidGround;
+  _isOnOneWayGround = isTouchingGround && !isTouchingSolidGround && !isTouchingPlatform;
   _groundAngle = groundAngle;
   _moveLeftAngle = minMoveAngle;
   _moveRightAngle = maxMoveAngle;
@@ -875,7 +882,7 @@ void Character::jump() {
 }
 
 void Character::jumpDown() {
-  if (!_isOnPlatform || isJumpingDownDisallowed()) {
+  if ((!_isOnPlatform && !_isOnOneWayGround) || isJumpingDownDisallowed()) {
     return;
   }
 
@@ -889,14 +896,57 @@ void Character::jumpDown() {
     return;
   }
 
-  _fixtures[FixtureType::FEET]->SetSensor(true);
+  if (_isOnPlatform) {
+    _fixtures[FixtureType::FEET]->SetSensor(true);
+  } else {
+    // Keep the feet solid, as there may be solid ground right next to the
+    // stairs. See WorldContactListener::PreSolve().
+    if (!canLandBelowOneWayGround()) {
+      return;
+    }
+    _isDroppingThroughGround = true;
+    _body->SetLinearDamping(0);
+    _body->SetAwake(true);
+  }
+
   _jumpDownCallbackId = CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
     _jumpDownCallbackId = 0;
+    _isDroppingThroughGround = false;
     // The body may have been destroyed in the meantime (killed, removed from the map).
     if (_fixtures[FixtureType::FEET]) {
       _fixtures[FixtureType::FEET]->SetSensor(false);
     }
   }, kJumpDownDuration);
+}
+
+// Some stairs lie on top of solid terrain that has no collision of its own.
+// Dropping through these would leave us inside of the terrain, on top of what
+// is a ceiling from the other side, or make us fall out of the map.
+bool Character::canLandBelowOneWayGround() const {
+  constexpr float kMaxDist = 100.0f;
+
+  const b2Fixture* feetFixture = _fixtures[FixtureType::FEET];
+  const b2Vec2 center = _body->GetWorldPoint(static_cast<const b2CircleShape*>(feetFixture->GetShape())->m_p);
+  const float radius = feetFixture->GetShape()->m_radius;
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+
+  // Start from the bottom of the feet: anything above it won't catch us.
+  const float y = center.y - radius;
+  // One ray may slip through a tiny gap between two grounds, or only just hit
+  // the end of a ground that won't hold us, so go with the majority.
+  int numLandings = 0;
+  for (const float x : {center.x - radius, center.x, center.x + radius}) {
+    const b2Fixture* landing = gmMgr->raycastClosest({x, y}, {x, y - kMaxDist}, [](const b2Fixture& fixture) {
+      const auto categoryBits = fixture.GetFilterData().categoryBits;
+      return categoryBits == category_bits::kPlatform || categoryBits == category_bits::kWall ||
+             (categoryBits == category_bits::kGround && !GameMap::isOneWayGround(fixture));
+    });
+    if (landing && landing->GetFilterData().categoryBits == category_bits::kWall) {
+      return false;
+    }
+    numLandings += (landing != nullptr);
+  }
+  return numLandings >= 2;
 }
 
 void Character::crouch() {
