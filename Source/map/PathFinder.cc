@@ -54,6 +54,8 @@ constexpr float kTakeoffInset = PathFinder::kTakeoffTolerance + .01f;
 constexpr float kLandingInset = .03f;
 constexpr float kLedgeLandingInset = .015f;
 constexpr float kInsetSlack = .01f;
+// Stairs may end this far below the top of the platform that they lead to.
+constexpr float kMaxDepthUnderPlatform = .04f;
 // Only (almost) level ceilings: sliding along a slanted one holds the circle
 // back by more than the landing can be off.
 constexpr float kMinCeilingNormalY = .98f;  // edges up to ~11 degrees
@@ -230,6 +232,7 @@ class PathFinder::LinkBuilder final {
 
   void addWalkLinks();
   void addWalkLinksAtEnd(const SurfaceId i, const SurfaceId j);
+  void addWalkLinksOntoPlatforms();
   void addWalkLinkPair(const SurfaceId i, const float xi, const SurfaceId j, const float xj);
   void addJumpLinks();
   void addJumpLink(const SurfaceId from, const float takeoffX, const SurfaceId to, const float landingX);
@@ -255,6 +258,7 @@ class PathFinder::LinkBuilder final {
   bool isJunctionBlocked(const SurfaceId i, const int sideI, const float xi,
                          const SurfaceId j, const float xj) const;
   bool isUsable(const SurfaceId surface) const;
+  bool isRightUnderPlatform(const b2Vec2& end, const Rect& platform) const;
   float getRestFeetY(const SurfaceId surface, const float x) const;
   pair<float, float> getTakeoffRange(const SurfaceId surface) const;
   pair<float, float> getLandingRange(const SurfaceId surface) const;
@@ -373,6 +377,44 @@ void PathFinder::LinkBuilder::addWalkLinks() {
       if (!isJoined) {
         addWalkLinksAtEnd(i, j);
         addWalkLinksAtEnd(j, i);
+      }
+    }
+  }
+
+  addWalkLinksOntoPlatforms();
+}
+
+// Handles stairs that end right under the top of a platform: the platform
+// catches the feet before they get to the end of the stairs, so there's no
+// ledge to walk off. The way back is a walk-off from the platform's end.
+void PathFinder::LinkBuilder::addWalkLinksOntoPlatforms() {
+  for (SurfaceId i = 0; i < _pf.getNumSurfaces(); i++) {
+    const Surface& si = _pf._surfaces[i];
+    if (si.isPlatform) {
+      continue;
+    }
+
+    for (const int end : {0, 1}) {
+      const b2Vec2& p = end ? si.b : si.a;
+      for (int k = 0; k < static_cast<int>(_pf._geometry.platforms.size()); k++) {
+        const Rect& platform = _pf._geometry.platforms[k];
+        if (_platformPieces[k].empty() || !isRightUnderPlatform(p, platform)) {
+          continue;
+        }
+
+        // Even if the platform can't hold this character, it's too close to
+        // call whether it gets in the way of walking off.
+        _isEndJoined[i][end] = true;
+
+        const SurfaceId j = findPiece(_platformPieces[k], p.x);
+        const float feetY = getRestFeetY(i, p.x);
+        if (_walkPairs.contains({i, j}) || !isUsable(j) ||
+            getPlatformEnabledBy(platform, feetY) <= kPlatformCatchMargin ||
+            isJunctionBlocked(i, end ? -1 : 1, p.x, j, p.x)) {
+          continue;
+        }
+        addLink({Action::WALK, i, j, {p.x, feetY}, {p.x, getRestFeetY(j, p.x)}, false, 0});
+        _walkPairs.insert({i, j});
       }
     }
   }
@@ -1108,6 +1150,11 @@ bool PathFinder::LinkBuilder::isUsable(const SurfaceId surface) const {
   const Surface& s = _pf._surfaces[surface];
   return !s.isPlatform ||
       getPlatformEnabledBy(_pf._geometry.platforms[s.platform], s.a.y + kContactSkin) > kPlatformCatchMargin;
+}
+
+bool PathFinder::LinkBuilder::isRightUnderPlatform(const b2Vec2& end, const Rect& platform) const {
+  const float depth = platform.max.y - end.y;
+  return end.x > platform.min.x && end.x < platform.max.x && depth > 0 && depth <= kMaxDepthUnderPlatform;
 }
 
 // By how much the contact with `platform` is enabled, see
