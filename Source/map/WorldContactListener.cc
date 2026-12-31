@@ -98,13 +98,7 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
       b2Fixture* feetFixture = GetTargetFixture(category_bits::kFeet, fixtureA, fixtureB);
       if (feetFixture && feetFixture->GetBody()->GetLinearVelocity().y < -.01f) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
-        c->setJumping(false);
-        c->setDoubleJumping(false);
-        c->setDodgedMidair(false);
-        c->setOnPlatform(true);
-        c->setOnGround(false);
-        c->setGroundAngle(0.0f);
-        c->onFallToGroundOrPlatform();
+        c->landOnPlatform();
       }
       break;
     }

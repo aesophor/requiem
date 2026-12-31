@@ -696,6 +696,7 @@ void Character::syncGroundStateWithContacts() {
   constexpr float kMaxMoveAngle = 60.0f;
 
   bool isTouchingGround = false;
+  bool isTouchingPlatform = false;
   float groundAngle = 0.0f;
   float minMoveAngle = kMaxMoveAngle;
   float maxMoveAngle = -kMaxMoveAngle;
@@ -733,6 +734,7 @@ void Character::syncGroundStateWithContacts() {
     maxMoveAngle = std::max(maxMoveAngle, moveAngle);
 
     if (categoryBits != category_bits::kGround) {
+      isTouchingPlatform = true;
       continue;
     }
 
@@ -752,8 +754,14 @@ void Character::syncGroundStateWithContacts() {
 
   // The feet may bump into an edge from below and then roll on top of it. It's
   // still the same contact, so there won't be another BeginContact.
-  if (isTouchingGround && _isJumping && _body->GetLinearVelocity().y <= .01f) {
-    landOnGround();
+  // Likewise, a platform may catch the feet at the peak of a jump, when the
+  // character isn't falling yet and BeginContact doesn't count as landing.
+  if (_isJumping && _body->GetLinearVelocity().y <= .01f) {
+    if (isTouchingGround) {
+      landOnGround();
+    } else if (isTouchingPlatform) {
+      landOnPlatform();
+    }
   }
 
   _isOnGround = isTouchingGround;
@@ -785,6 +793,16 @@ void Character::landOnGround() {
   _isDoubleJumping = false;
   _isOnPlatform = false;
   _hasDodgedMidair = false;
+  onFallToGroundOrPlatform();
+}
+
+void Character::landOnPlatform() {
+  _isOnGround = false;
+  _isJumping = false;
+  _isDoubleJumping = false;
+  _isOnPlatform = true;
+  _hasDodgedMidair = false;
+  _groundAngle = 0.0f;
   onFallToGroundOrPlatform();
 }
 

@@ -216,6 +216,7 @@ class Character : public DynamicActor, public Importable {
   static bool isSupportedByContact(const b2Contact& contact, const b2Fixture& feetFixture);
   static b2Vec2 getContactNormalTowardsFeet(const b2Contact& contact, const b2Fixture& feetFixture);
   void landOnGround();
+  void landOnPlatform();
 
   inline bool isJumping() const { return _isJumping; }
   inline bool isDoubleJumping() const { return _isDoubleJumping; }
