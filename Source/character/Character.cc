@@ -736,8 +736,13 @@ void Character::avoidSlidingDownSlope() {
     return;
   }
 
+  // The grace period lets a jump clear the ground before we may freeze it. With
+  // the feet planted on a slope there's nothing to wait for, and it would let
+  // the character slide downhill after every single step.
   constexpr auto kGracePeriodMs = 100;
-  if (isTryingToMoveRecently(kGracePeriodMs)) {
+  constexpr float kMinSlopeDegree = 5.0f;
+  const bool isPlantedOnSlope = _isOnGround && !_isJumping && std::fabs(_groundAngle) >= kMinSlopeDegree;
+  if (isTryingToMoveRecently(isPlantedOnSlope ? 0 : kGracePeriodMs)) {
     _body->SetLinearDamping(0);
   } else {
     // The downward raycast misses on steep slopes; fall back to contacts.
