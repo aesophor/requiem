@@ -69,6 +69,9 @@ every key.
   `touch` holds the last corrections by hand for single frames, as small drawings or as new colours in an area (see
   `touch_up`): a highlight where the pose has no `torso`, a dark flying coat-tail with a black rim. Give the same touch to
   all frames that show the same drawing, and check it again after a change of the masks:
+  Shoulder pads in a bright colour blink if their size changes from frame to frame. Keep one pad of about the same size
+  (6 to 10 bright pixels) in every frame where a shoulder shows, drawn with `touch` where the cap is cut off, and make the
+  second one dark where both show: `{"frames": ["running/1-2"], "cap": "near", "to": {"Y": "b", "O": "b"}}`.
   `"touch": [{"frames": ["running/1-3"], "at": [70, 60], "rows": ["AL.", "BAB"]},
   {"frames": ["crouching/0"], "rect": [54, 58, 63, 71], "rim": true, "to": "K"}]`
 - `"torso": {"tones": [...], "belt": [...], "shoulders": [...]}` is the older, simpler way (stripes).

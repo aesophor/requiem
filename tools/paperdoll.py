@@ -744,7 +744,8 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
     for comp in components(inner, N4):
         if torso.get('plain') or len(comp) < conf.get('scrapBelow', 12):
             out.update(dict.fromkeys(comp, conf['scrap']))
-    for name in ('near', 'far'):
+    caps = {'near': [], 'far': []}
+    for name in caps:
         if name in torso:
             cap = conf.get('shoulderFar', conf['shoulder']) if name == 'far' else conf['shoulder']
             x0, y0 = torso[name][0] - len(cap[0]) // 2 * face, torso[name][1]
@@ -753,9 +754,10 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
                     q = (x0 + i * face, y0 + j)
                     if ch in colors and q in inner:
                         out[q] = ch
+                        caps[name].append(q)
     for op in conf.get('touch', []):
         if fr.key in touch_frames(op):
-            touch_up(fr, out, op)
+            touch_up(fr, out, op, caps)
     return {q: colors[ch] for q, ch in out.items()}
 
 
@@ -769,17 +771,18 @@ def touch_frames(op):
     return out
 
 
-def touch_up(fr, out, op):
+def touch_up(fr, out, op, caps):
     """Corrects the colour letters of the plates (out) in the frames of one op. It never adds pixels to the armor and
     never changes its black outline. {"frames": ["running/0", "crouching/1-2"], and one of
       "at": [x, y], "rows": ["LA.", ...]   a small drawing with its top left corner there, "." = leave it
       "to": "D" or {"C": "D", "B": "C"}    new colours in an area as in the overrides ("rect", "poly", "px"; without an
-                                           area the whole frame); "rim": true = only the pixels next to the background}"""
+                                           area the whole frame); "rim": true = only the pixels next to the background;
+                                           "cap": "near" or "far" = only that shoulder}"""
     if 'at' in op:
         x0, y0 = op['at']
         new = {(x0 + i, y0 + j): ch for j, row in enumerate(op['rows']) for i, ch in enumerate(row) if ch != '.'}
     else:
-        area = op_area(op, fr, out)
+        area = caps[op['cap']] if 'cap' in op else op_area(op, fr, out)
         if op.get('rim'):
             area = [(x, y) for x, y in area if any((x + dx, y + dy) not in fr.px for dx, dy in N4)]
         to = op['to']
@@ -1080,6 +1083,8 @@ def check_recipe(path, r):
                 bad('plates.touch: every entry needs "frames", and "at" with "rows" or "to"')
             if not all(re.fullmatch(r'\w+/\d+(-\d+)?', f) for f in op['frames']):
                 bad('plates.touch: "frames" are names like "running/0" or "running/0-3"')
+            if op.get('cap', 'near') not in ('near', 'far'):
+                bad('plates.touch: "cap" is "near" or "far"')
             to = op['rows'] if 'at' in op else op['to'].values() if isinstance(op['to'], dict) else op['to']
             unknown = set(''.join(to)) - set(k['colors']) - ({'.'} if 'at' in op else set())
             if unknown:
