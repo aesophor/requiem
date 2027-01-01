@@ -3,7 +3,10 @@
 #ifndef REQUIEM_UI_TIMED_LABEL_SERVICE_H_
 #define REQUIEM_UI_TIMED_LABEL_SERVICE_H_
 
+#include <deque>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <axmol.h>
 #include <2d/Label.h>
@@ -34,10 +37,18 @@ class TimedLabelService {
   virtual ~TimedLabelService() = default;
 
   void update(const float delta);
-  virtual void show(const std::string& message, const ax::Color4B& textColor=colorscheme::kWhite);
+  // During a dialogue or a narration, the message is held back until it ends, so that
+  // e.g. an item isn't announced before the line that hands it over. The same goes for
+  // an open window, which would cover the message. What's already shown is hidden meanwhile.
+  void show(const std::string& message, const ax::Color4B& textColor=colorscheme::kWhite);
+  // Removes all messages, including those which are held back.
+  void clear();
   // While muted, show() does nothing.
   inline void setMuted(const bool muted) { _isMuted = muted; }
   inline ax::Layer* getLayer() const { return _layer; }
+
+ private:
+  void addLabel(const std::string& message, const ax::Color4B& textColor);
 
  protected:
   TimedLabelService(const float startingX, const float startingY,
@@ -48,9 +59,10 @@ class TimedLabelService {
   static inline constexpr float _kFadeDuration = 1.0f;
   static inline constexpr float _kDeltaX = 0.0f;
   static inline constexpr float _kDeltaY = 13.0f;
- 
+
   ax::Layer* _layer;
   std::deque<TimedLabelService::TimedLabel> _labelQueue;
+  std::vector<std::pair<std::string, ax::Color4B>> _heldMessages;
 
   bool _isMuted{};
 

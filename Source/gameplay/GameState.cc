@@ -185,10 +185,14 @@ bool GameState::load() {
 
   // The player isn't really picking up these items, nor is anybody leaving the party.
   auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-  notifications->clearHeldMessages();
+  auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
+  notifications->clear();
+  questHints->clear();
   notifications->setMuted(true);
+  questHints->setMuted(true);
   deserializePlayerState(_json["player"].GetObject());
   notifications->setMuted(false);
+  questHints->setMuted(false);
 
   deserializeGameMapState(_json["gameMap"].GetObject());
   deserializeInGameTime(_json["inGameTime"].GetObject());

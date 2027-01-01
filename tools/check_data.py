@@ -48,7 +48,7 @@ LEGACY_FILES = [
 # StoryFlags.* are added to these automatically (see find_source_flags).
 # <id> in "hearts_<id>" is checked against the friendship ids of the characters, and
 # "today_<key>" needs a `markdaily <key>` somewhere.
-VIRTUAL_FLAGS = ["day", "hour", "in_riverside", "joanna_following"]
+VIRTUAL_FLAGS = ["day", "hour", "in_riverside", "joanna_following", "inn_room_rented"]
 VIRTUAL_FLAG_PREFIXES = ["hearts_", "today_"]
 
 # JSON keys (and tmx property names) by meaning, no matter which file they are in.

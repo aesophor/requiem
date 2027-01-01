@@ -27,6 +27,7 @@ namespace requiem {
 namespace {
 
 constexpr char kRiversideMapDir[] = "Map/Riverside/";
+constexpr char kRiversideInnMap[] = "Map/Riverside/Inn.tmx";
 constexpr char kJoannaJson[] = "Data/character/joanna.json";
 
 }  // namespace
@@ -318,6 +319,8 @@ int GameScene::resolveVirtualFlag(const string& name) const {
     const auto player = _gameMapManager->getPlayer();
     return player && player->getParty()->hasMember(kJoannaJson) &&
            !player->getParty()->getWaitingMemberLocationInfo(kJoannaJson);
+  } else if (name == "inn_room_rented") {
+    return _roomRentalTracker->hasCheckedIn(kRiversideInnMap);
   } else if (name.starts_with(kHeartsPrefix)) {
     return _friendship->getHearts(name.substr(kHeartsPrefix.size()));
   } else if (name.starts_with(kTodayPrefix)) {

@@ -87,7 +87,7 @@ void MainMenuScene::onEnter() {
 
   // The player may be back from a game, which has been saved in the meantime.
   _canLoadGame = GameState::canLoad(GameState::kQuickSaveFilePath);
-  select(_current);
+  select(_canLoadGame ? Option::LOAD_GAME : Option::NEW_GAME);
 }
 
 void MainMenuScene::select(const int index) {

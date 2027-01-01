@@ -3,6 +3,8 @@
 #include "TimedLabelService.h"
 
 #include "Assets.h"
+#include "scene/GameScene.h"
+#include "scene/SceneManager.h"
 #include "ui/TextShadow.h"
 
 using namespace std;
@@ -10,6 +12,29 @@ using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+bool isTelling() {
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  return scene->getDialogueManager()->getSubtitles()->isOngoing();
+}
+
+// A window is drawn on top of the messages.
+bool isWindowOpen() {
+  return !SceneManager::the().getCurrentScene<GameScene>()->getWindowManager()->isEmpty();
+}
+
+// The player may type into the console at any time, and wants to see the response at once.
+bool isConsoleOpen() {
+  return SceneManager::the().getCurrentScene<GameScene>()->getConsole()->isVisible();
+}
+
+bool canShowNow() {
+  return !isWindowOpen() && (!isTelling() || isConsoleOpen());
+}
+
+}  // namespace
 
 TimedLabelService::TimedLabelService(const float startingX, const float startingY,
                                      const uint8_t maxLabelCount, const uint8_t labelLifetime,
@@ -22,6 +47,12 @@ TimedLabelService::TimedLabelService(const float startingX, const float starting
       _kAlignment{alignment} {}
 
 void TimedLabelService::update(const float delta) {
+  // What's already shown waits too, and goes on afterwards.
+  _layer->setVisible(canShowNow());
+  if (!_layer->isVisible()) {
+    return;
+  }
+
   for (auto& notification : _labelQueue) {
     notification.timer += delta;
 
@@ -39,13 +70,34 @@ void TimedLabelService::update(const float delta) {
       break;  // the iterators are invalid now, so the others expire during the next updates
     }
   }
+
+  if (_heldMessages.empty() || isTelling()) {
+    return;
+  }
+  for (const auto& [message, textColor] : _heldMessages) {
+    addLabel(message, textColor);
+  }
+  _heldMessages.clear();
 }
 
 void TimedLabelService::show(const string& message, const Color4B& textColor) {
   if (_isMuted) {
     return;
   }
+  if (!canShowNow()) {
+    _heldMessages.emplace_back(message, textColor);
+    return;
+  }
+  addLabel(message, textColor);
+}
 
+void TimedLabelService::clear() {
+  _heldMessages.clear();
+  _labelQueue.clear();
+  _layer->removeAllChildren();
+}
+
+void TimedLabelService::addLabel(const string& message, const Color4B& textColor) {
   // If the number of notifications being displayed has surpassed _kMaxLabelCount,
   // then remove the earliest notification.
   if ((int) _labelQueue.size() > _kMaxLabelCount) {

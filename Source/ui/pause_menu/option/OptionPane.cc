@@ -42,7 +42,10 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
 
   // Define available Options.
   _options = {{
-    {"Save Game", "This replaces your last save.", []() { GameState(GameState::kQuickSaveFilePath).save(); }},
+    {"Save Game", "This replaces your last save.", [pauseMenu]() {
+      GameState(GameState::kQuickSaveFilePath).save();
+      pauseMenu->getDialog()->showMessage("Game saved.");
+    }},
     {"Load Game", "Go back to your last save.", [pauseMenu]() {
       if (GameState(GameState::kQuickSaveFilePath).load()) {
         pauseMenu->close();

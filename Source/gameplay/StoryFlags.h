@@ -30,9 +30,11 @@ class StoryFlags final {
   // day, hour: the in-game time
   // in_riverside: 1 if the current map belongs to Riverside
   // joanna_following: 1 if Joanna is in the party and isn't waiting anywhere
+  // inn_room_rented: 1 if the player has the room at the inn of Riverside
   // hearts_<villager id>, today_<key>: see Friendship.h
   static bool isVirtualName(const std::string& name) {
     return name == "day" || name == "hour" || name == "in_riverside" || name == "joanna_following" ||
+           name == "inn_room_rented" ||
            name.starts_with("hearts_") || name.starts_with("today_");
   }
 

@@ -44,6 +44,8 @@ constexpr float kCriticalHitFactor = 1.5f;
 // Armor absorbs at most this much of a hit, so that weak enemies stay dangerous.
 constexpr float kMaxAbsorbedDamageFactor = .5f;
 
+constexpr int kInstantKillDamage = 99999;
+
 }  // namespace
 
 Character::Character(const fs::path& jsonFilePath)
@@ -1334,8 +1336,11 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
   auto fxMgr = SceneManager::the().getCurrentScene<GameScene>()->getFxManager();
   fxMgr->createHitFx(this);
 
-  auto floatingDamages = SceneManager::the().getCurrentScene<GameScene>()->getFloatingDamages();
-  floatingDamages->show(this, damage);
+  // The number means nothing if the trap was made to kill anyone, e.g. a pit.
+  if (damage < kInstantKillDamage) {
+    auto floatingDamages = SceneManager::the().getCurrentScene<GameScene>()->getFloatingDamages();
+    floatingDamages->show(this, damage);
+  }
 
   const auto& sfxFilePath = getSfxFilePath(Character::Sfx::SFX_HURT);
   if (!sfxFilePath.native().empty()) {
