@@ -7,7 +7,7 @@
 
 #include "Assets.h"
 #include "input/InputManager.h"
-#include "ui/TableLayout.h"
+#include "ui/Colorscheme.h"
 #include "util/AxUtil.h"
 
 using namespace std;
@@ -18,17 +18,30 @@ namespace requiem {
 
 namespace {
 
-constexpr float kRightX = 480.0f;  // where the panes of the pause menu end
-constexpr float kOptionGap = 15.0f;
+constexpr uint8_t kShadeOpacity = 150;
+constexpr float kMinWidth = 180.0f;
+constexpr float kPaddingX = 24.0f;
+constexpr float kHeight = 58.0f;
+constexpr float kHeightWithoutOptions = 30.0f;
+constexpr float kOptionsOffsetY = -30.0f;  // from the top of the window
+constexpr float kOptionGap = 32.0f;
 
 }  // namespace
 
 PauseMenuDialog::PauseMenuDialog(PauseMenu* pauseMenu)
-    : AbstractPane{pauseMenu, TableLayout::create()},
-    _message{Label::createWithTTF("", string{kBoldFont}, kRegularFontSize)} {
-  _message->setAnchorPoint({0, 1});
-  _message->getFontAtlas()->setAliasTexParameters();
-  _layout->addChild(_message);
+    : AbstractPane{pauseMenu},
+      _shade{ui::ImageView::create(string{kShade})},
+      _frame{std::make_unique<Frame>()} {
+  const auto winSize = Director::getInstance()->getWinSize();
+  _shade->setAnchorPoint({0, 0});
+  _shade->setScaleX(winSize.width);
+  _shade->setScaleY(winSize.height);
+  _shade->setOpacity(kShadeOpacity);
+  _layout->addChild(_shade);
+
+  _frame->setOpaque(true);
+  _frame->setVisible(true);
+  _layout->addChild(_frame->getLayer());
 
   addOption("option1");
   addOption("option2");
@@ -36,25 +49,30 @@ PauseMenuDialog::PauseMenuDialog(PauseMenu* pauseMenu)
 }
 
 void PauseMenuDialog::update() {
-  // Automatically position the options :-)
-  float optionWidth = 0;
+  float optionsWidth = 0;
+  int numOptions = 0;
   for (const auto& option : _options) {
     if (option->isVisible()) {
-      optionWidth = std::max(optionWidth, option->getWidth());
+      optionsWidth += option->getTextWidth() + (numOptions > 0 ? kOptionGap : 0);
+      numOptions++;
     }
   }
 
-  // The last one ends at `kRightX`.
-  float nextX = -1;
+  _frame->resize(std::max(kMinWidth, std::max(_frame->getMessageWidth(), optionsWidth) + kPaddingX * 2),
+                 numOptions > 0 ? kHeight : kHeightWithoutOptions);
 
-  for (int i = static_cast<int>(_options.size()) - 1; i >= 0; i--) {
-    if (!_options[i]->isVisible()) {
-      continue;
+  // Center the options below the message.
+  const Vec2& framePos = _frame->getPosition();
+  float nextX = framePos.x + (_frame->getSize().width - optionsWidth) / 2;
+  for (const auto& option : _options) {
+    if (option->isVisible()) {
+      option->getLayout()->setPosition({std::round(nextX - option->getTextX()), framePos.y + kOptionsOffsetY});
+      nextX += option->getTextWidth() + kOptionGap;
     }
-    Option* option = _options[i].get();
-    nextX = nextX < 0 ? std::round(kRightX - option->getWidth()) : nextX - std::round(optionWidth + kOptionGap);
-    option->getLayout()->setPositionX(nextX);
   }
+
+  // Resizing the frame has added its parts once more.
+  _layout->setCameraMask(_layout->getCameraMask());
 }
 
 void PauseMenuDialog::handleInput() {
@@ -115,7 +133,7 @@ void PauseMenuDialog::reset() {
 }
 
 void PauseMenuDialog::setMessage(const string& message) const {
-  _message->setString(message);
+  _frame->setTitle(message);
 }
 
 void PauseMenuDialog::setOption(int index, bool visible, const string& text, const function<void ()>& handler) const {
@@ -172,7 +190,7 @@ void PauseMenuDialog::clearOptions() {
 PauseMenuDialog::Option::Option(const string& text, const function<void ()>& handler)
     : _layout{ui::Layout::create()},
       _icon{ui::ImageView::create(string{kDialogueTriangle})},
-      _label{Label::createWithTTF(text, string{kBoldFont}, kRegularFontSize)},
+      _label{Label::createWithTTF(text, string{kRegularFont}, kRegularFontSize)},
       _handler{handler} {
   _icon->setAnchorPoint({0, 1});
   _icon->setVisible(false);
@@ -185,10 +203,20 @@ PauseMenuDialog::Option::Option(const string& text, const function<void ()>& han
   _layout->setAnchorPoint({0, 1});
   _layout->addChild(_icon);
   _layout->addChild(_label);
+  setSelected(false);
 }
 
-float PauseMenuDialog::Option::getWidth() const {
-  return _icon->getContentSize().width + _kIconLabelGap + _label->getContentSize().width;
+float PauseMenuDialog::Option::getTextX() const {
+  return _label->getPositionX();
+}
+
+float PauseMenuDialog::Option::getTextWidth() const {
+  return _label->getContentSize().width;
+}
+
+void PauseMenuDialog::Option::setSelected(bool selected) const {
+  _icon->setVisible(selected);
+  _label->setTextColor(selected ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 }  // namespace requiem

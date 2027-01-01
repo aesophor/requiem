@@ -44,13 +44,13 @@ int getGameKeysRank(const vector<EventKeyboard::KeyCode>& keyCodes) {
   return it != kGameKeysOrder.end() ? static_cast<int>(it - kGameKeysOrder.begin()) : -1;
 }
 
-// The dialog of the pause menu takes the usual place of the control hints.
-constexpr float kBelowDialogOffsetY = -9.0f;
+// The options of a dialogue are more important than the control hints below them.
+constexpr float kBelowDialogueOffsetY = -8.0f;
+constexpr uint8_t kBelowDialogueOpacity = 150;
 
-bool isBelowDialog(const ControlHints::Profile profile) {
-  return profile == ControlHints::Profile::PAUSE_MENU_DIALOG ||
-         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE ||
-         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT;
+bool isBelowDialogue(const ControlHints::Profile profile) {
+  return profile == ControlHints::Profile::DIALOGUE_MENU ||
+         profile == ControlHints::Profile::DIALOGUE_MENU_SINGLE;
 }
 
 bool isInPauseMenu(const ControlHints::Profile profile) {
@@ -59,7 +59,9 @@ bool isInPauseMenu(const ControlHints::Profile profile) {
          profile == ControlHints::Profile::PAUSE_MENU_TABS ||
          profile == ControlHints::Profile::PAUSE_MENU_TABS_CONFIRM ||
          profile == ControlHints::Profile::PAUSE_MENU_CHOOSE ||
-         isBelowDialog(profile);
+         profile == ControlHints::Profile::PAUSE_MENU_DIALOG ||
+         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE ||
+         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT;
 }
 
 }  // namespace
@@ -100,10 +102,10 @@ ControlHints::ControlHints()
     {kLeaveKeys, "Cancel"},
   };
 
+  // The dialog has a "Cancel" option, so ESC isn't listed.
   _profiles[ControlHints::Profile::PAUSE_MENU_DIALOG] = {
     {kLeftRightKeys, "Select"},
     {kActKeys, "Confirm"},
-    {kLeaveKeys, "Cancel"},
   };
 
   _profiles[ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE] = {
@@ -142,6 +144,10 @@ ControlHints::ControlHints()
 
   _profiles[ControlHints::Profile::DIALOGUE_MENU] = {
     {kUpDownKeys, "Select"},
+    {kActKeys, "Confirm"},
+  };
+
+  _profiles[ControlHints::Profile::DIALOGUE_MENU_SINGLE] = {
     {kActKeys, "Confirm"},
   };
 
@@ -188,6 +194,14 @@ ControlHints::ControlHints()
     {kActKeys, "Place"},
     {kLeaveKeys, "Cancel"},
   };
+
+  for (const auto profile : {ControlHints::Profile::DIALOGUE_MENU, ControlHints::Profile::DIALOGUE_MENU_SINGLE}) {
+    for (const auto& hint : _profiles[profile]) {
+      for (auto child : hint.getLayout()->getChildren()) {
+        child->setOpacity(kBelowDialogueOpacity);
+      }
+    }
+  }
 
   for (auto profile : _profiles) {
     for (auto& hint : profile) {
@@ -287,7 +301,7 @@ void ControlHints::normalize() {
   for (int i = static_cast<int>(hints.size()) - 1; i >= 0; i--) {
     nextX -= hints[i].getContentSize().width;
     nextX -= _kHintGap;
-    hints[i].getLayout()->setPosition({std::round(nextX), isBelowDialog(getCurrentProfile()) ? kBelowDialogOffsetY : 0});
+    hints[i].getLayout()->setPosition({std::round(nextX), isBelowDialogue(getCurrentProfile()) ? kBelowDialogueOffsetY : 0});
   }
 }
 

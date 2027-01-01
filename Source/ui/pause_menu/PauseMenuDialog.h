@@ -15,9 +15,11 @@
 
 #include "ui/pause_menu/AbstractPane.h"
 #include "ui/pause_menu/PauseMenu.h"
+#include "ui/Window.h"
 
 namespace requiem {
 
+// A small window at the center of the pause menu. The rest of the menu is darkened while it is open.
 class PauseMenuDialog final : public AbstractPane {
  public:
   explicit PauseMenuDialog(PauseMenu* pauseMenu);
@@ -40,13 +42,26 @@ class PauseMenuDialog final : public AbstractPane {
   void showMessage(const std::string& message);
 
  private:
+  // Only draws the frame and the message. This dialog takes care of everything else.
+  class Frame final : public Window {
+   public:
+    Frame() = default;
+    virtual ~Frame() override = default;
+
+    virtual void update(const float) override {}  // Window
+    virtual void handleInput() override {}  // Window
+
+    inline float getMessageWidth() const { return _titleLabel->getContentSize().width; }
+  };
+
   class Option {
    public:
     explicit Option(const std::string& text, const std::function<void ()>& handler=[](){});
     virtual ~Option() = default;
 
-    float getWidth() const;
-    inline void setSelected(bool selected) const { _icon->setVisible(selected); }
+    float getTextX() const;
+    float getTextWidth() const;
+    void setSelected(bool selected) const;
     inline bool isVisible() const { return _layout->isVisible(); }
     inline void setVisible(bool visible) const { _layout->setVisible(visible); }
     inline ax::ui::Layout* getLayout() const { return _layout; }
@@ -58,7 +73,7 @@ class PauseMenuDialog final : public AbstractPane {
     inline void setHandler(const std::function<void ()>& handler) { _handler = handler; }
 
    private:
-    static inline constexpr int _kIconLabelGap = 1;
+    static inline constexpr int _kIconLabelGap = 2;
 
     ax::ui::Layout* _layout;
     ax::ui::ImageView* _icon;
@@ -73,7 +88,8 @@ class PauseMenuDialog final : public AbstractPane {
   void addOption(const std::string& text, const std::function<void ()>& handler=[](){});
   void clearOptions();
 
-  ax::Label* _message;
+  ax::ui::ImageView* _shade;
+  std::unique_ptr<Frame> _frame;
   std::vector<std::unique_ptr<PauseMenuDialog::Option>> _options;
   int _current{};
 };

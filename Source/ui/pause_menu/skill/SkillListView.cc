@@ -75,7 +75,7 @@ void SkillListView::confirm() {
 
   PauseMenuDialog* dialog = _pauseMenu->getDialog();
   dialog->reset();
-  dialog->setMessage("What would you like to do?");
+  dialog->setMessage(skill->getName());
 
   auto hotkeyMgr = SceneManager::the().getCurrentScene<GameScene>()->getHotkeyManager();
   dialog->setOption(0, true, "Assign", [=]() {

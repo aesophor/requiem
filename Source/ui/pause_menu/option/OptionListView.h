@@ -15,6 +15,8 @@ class PauseMenu;
 struct Option final {
   std::string name;
   std::string desc;
+  std::string question;  // asked before the handler is called
+  std::string answer;    // what confirms it
   std::function<void ()> handler;
 };
 

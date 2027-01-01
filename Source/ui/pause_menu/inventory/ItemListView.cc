@@ -110,7 +110,7 @@ void ItemListView::confirm() {
   };
 
   dialog->reset();
-  dialog->setMessage("What would you like to do?");
+  dialog->setMessage(item->getName());
 
   switch (item->getItemProfile().itemType) {
     case Item::Type::EQUIPMENT:

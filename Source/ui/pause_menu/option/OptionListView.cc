@@ -47,9 +47,9 @@ void OptionListView::confirm() {
   const auto& optionHandler = getSelectedObject()->handler;
   PauseMenuDialog* dialog = _pauseMenu->getDialog();
   dialog->reset();
-  dialog->setMessage("Are you sure?");
+  dialog->setMessage(getSelectedObject()->question);
 
-  dialog->setOption(1, true, "Confirm", [this, &optionHandler]() {
+  dialog->setOption(1, true, getSelectedObject()->answer, [this, &optionHandler]() {
     optionHandler();
     _pauseMenu->update();
   });

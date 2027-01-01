@@ -24,7 +24,8 @@ namespace {
 // The menu replaces the lower letterbox, see Subtitles::update(). It grows with the number of
 // options, so it lets the characters behind it shine through.
 constexpr uint8_t kBgOpacity = 190;
-constexpr float kMinHeight = 50.0f;
+constexpr float kMinHeight = 50.0f;  // without the control hints
+constexpr float kControlHintsHeight = 24.0f;  // they have their own row below the options
 constexpr float kPaddingY = 6.0f;
 constexpr float kTextOffsetY = 2.0f;  // the glyphs are in the lower half of a label
 
@@ -59,10 +60,10 @@ void DialogueMenu::updatePosition() {
   const bool hasTitle = !_title->getString().empty();
   const int numRows = _dialogueListView->getVisibleItemCount() + (hasTitle ? 1 : 0);
   const float height = std::max(kMinHeight, numRows * kRowHeight + kPaddingY * 2);
-  _background->setScaleY(height);
+  _background->setScaleY(kControlHintsHeight + height);
 
-  // Center the rows vertically. Labels are positioned by their top-left corners.
-  const float firstRowCenterY = (height + (numRows - 1) * kRowHeight) / 2;
+  // Center the rows vertically above the control hints. Labels are positioned by their top-left corners.
+  const float firstRowCenterY = kControlHintsHeight + (height + (numRows - 1) * kRowHeight) / 2;
   const float firstRowY = std::floor(firstRowCenterY + _dialogueListView->getTextHeight() / 2 + kTextOffsetY);
   const float firstOptionY = firstRowY - (hasTitle ? kRowHeight : 0);
 
@@ -75,12 +76,24 @@ void DialogueMenu::updatePosition() {
 void DialogueMenu::updateControlHints() {
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
   const auto profile = controlHints->getCurrentProfile();
+  const bool isShown = profile == ControlHints::Profile::DIALOGUE_MENU ||
+                       profile == ControlHints::Profile::DIALOGUE_MENU_SINGLE;
 
-  if (_layer->isVisible() && profile == ControlHints::Profile::GAME) {
-    controlHints->pushProfile(ControlHints::Profile::DIALOGUE_MENU);
+  if (!_layer->isVisible()) {
+    if (isShown) {
+      controlHints->popProfile();
+    }
+    return;
+  }
+
+  // There's nothing to select if there's only one option.
+  const auto newProfile = _dialogueListView->getVisibleItemCount() > 1 ? ControlHints::Profile::DIALOGUE_MENU
+                                                                      : ControlHints::Profile::DIALOGUE_MENU_SINGLE;
+  if (profile == ControlHints::Profile::GAME) {
+    controlHints->pushProfile(newProfile);
     controlHints->setVisible(true);
-  } else if (!_layer->isVisible() && profile == ControlHints::Profile::DIALOGUE_MENU) {
-    controlHints->popProfile();
+  } else if (isShown && profile != newProfile) {
+    controlHints->switchToProfile(newProfile);
   }
 }
 

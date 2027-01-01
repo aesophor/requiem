@@ -42,11 +42,11 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
 
   // Define available Options.
   _options = {{
-    {"Save Game", "This replaces your last save.", [pauseMenu]() {
+    {"Save Game", "This replaces your last save.", "Save your game?", "Save", [pauseMenu]() {
       const bool isSaved = GameState(GameState::kQuickSaveFilePath).save();
       pauseMenu->getDialog()->showMessage(isSaved ? "Game saved." : "The game can't be saved.");
     }},
-    {"Load Game", "Go back to your last save.", [pauseMenu]() {
+    {"Load Game", "Go back to your last save.", "Load your last save?", "Load", [pauseMenu]() {
       if (GameState(GameState::kQuickSaveFilePath).load()) {
         pauseMenu->close();
       } else {
@@ -54,7 +54,7 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
                                                                                               : "There is no saved game.");
       }
     }},
-    {"Quit", "Go back to the main menu. Save your game first.", []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},
+    {"Quit", "Go back to the main menu. Save your game first.", "Quit to the main menu?", "Quit", []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},
   }};
 
   vector<Option*> options;

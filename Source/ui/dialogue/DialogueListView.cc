@@ -26,7 +26,7 @@ constexpr auto kVisibleItemCount = 5;
 constexpr auto kWidth = 0;  // The position of _scrollBar will be updated dynamically
 constexpr auto kHeight = 75;
 constexpr auto kItemGapHeight = DialogueListView::kItemGapHeight;
-constexpr auto kMaxRight = 360.0f;  // leaves room for the scroll bar and the control hints
+constexpr auto kMaxRight = 560.0f;  // leaves room for the scroll bar
 
 }  // namespace
 

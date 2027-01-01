@@ -26,7 +26,6 @@ namespace {
 
 const Vec2 kHeaderPanePos{50, 280};
 const Vec2 kStatsPanePos{50, 240};
-const Vec2 kDialogPos{50, 38};
 const Vec2 kMainPanePos{230, 240};  // InventoryPane, EquipmentPane... etc
 
 }  // namespace
@@ -55,9 +54,8 @@ PauseMenu::PauseMenu()
   _layer->addChild(_statsPane->getLayout());
 
   // Initialize PauseMenuDialog.
-  _dialog->getLayout()->setPosition(kDialogPos);
   _dialog->setVisible(false);
-  _layer->addChild(_dialog->getLayout());
+  _layer->addChild(_dialog->getLayout(), 1);  // on top of the panes
 
   // Initialize Main Panes.
   initMainPane(0, make_unique<InventoryPane>(this));

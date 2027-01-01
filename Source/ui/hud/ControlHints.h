@@ -40,6 +40,7 @@ class ControlHints final {
     CONFIRM_OR_CANCEL,
     CHOICE,
     DIALOGUE_MENU,
+    DIALOGUE_MENU_SINGLE,
     GIFT,
     GIFT_EMPTY,
     COOKING,
