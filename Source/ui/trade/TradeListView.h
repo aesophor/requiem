@@ -32,6 +32,8 @@ class TradeListView final : public ListView<Item*> {
   void refuse(const std::string& reason);
   void updateDesc();
 
+  // Tell the player that `buyer` can't pay.
+  void refuseForLackOfGold(Character* buyer);
   void doTrade(Character* buyer,
                Character* seller,
                Item* item,

@@ -1625,7 +1625,7 @@ void Character::resurrect() {
 }
 
 int Character::getGoldBalance() const {
-  return getItemAmount(Item::create(assets::kGoldCoin)->getItemProfile().jsonFilePath);
+  return getItemAmount(assets::kGoldCoin.native());
 }
 
 void Character::addGold(const int amount) {

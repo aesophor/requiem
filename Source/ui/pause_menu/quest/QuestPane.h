@@ -20,6 +20,7 @@ class QuestPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual void reset() override;  // AbstractPane
   virtual ControlHints::Profile getControlHintsProfile() const override {  // AbstractPane
     return ControlHints::Profile::PAUSE_MENU_TABS;
   }

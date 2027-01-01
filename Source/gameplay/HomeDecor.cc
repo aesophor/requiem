@@ -17,6 +17,7 @@
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "ui/Colorscheme.h"
+#include "ui/TextShadow.h"
 #include "util/AxUtil.h"
 #include "util/JsonUtil.h"
 #include "util/Logger.h"
@@ -592,6 +593,7 @@ void HomeDecor::createCursor() {
   _nameLabel = Label::createWithTTF("", string{kRegularFont}, kRegularFontSize);
   _nameLabel->getFontAtlas()->setAliasTexParameters();
   _nameLabel->setAnchorPoint({.5f, 0});
+  text_shadow::add(_nameLabel);
   ax_util::addChildWithParentCameraMask(layer, _nameLabel, z_order::kFurnitureCursor);
 }
 

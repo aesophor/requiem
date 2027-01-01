@@ -236,6 +236,9 @@ bool GameState::load() {
   hud->updateEquippedWeapon();
   hud->updateStatusBars();
   hud->updateMeal();
+
+  // It may still list what belonged to the previous session.
+  SceneManager::the().getCurrentScene<GameScene>()->getPauseMenu()->reset();
   return true;
 }
 
@@ -495,7 +498,10 @@ void GameState::deserializePlayerSkills(const rapidjson::Value& obj) const {
     if (!skill) {
       continue;
     }
-    player->_skills.insert(make_pair(skillJsonFilePath, skill));
+    // A damaged save may mention the same skill twice, and the second one isn't kept.
+    if (!player->_skills.insert(make_pair(skillJsonFilePath, skill)).second) {
+      continue;
+    }
     player->_skillBook[skill->getSkillProfile().skillType].insert(skill.get());
   }
 }
@@ -561,12 +567,21 @@ void GameState::deserializePlayerQuestBook(const rapidjson::Value& obj) const {
     }
   };
 
+  // A damaged save may mention the same quest twice.
+  auto isRestored = [player](const Quest* quest) {
+    const auto quests = player->getQuestBook().getAllQuests();
+    return std::find(quests.begin(), quests.end(), quest) != quests.end();
+  };
+
   player->getQuestBook().reset();
 
   for (const auto& [questJsonFilePath, stageIdx] : inProgressQuests) {
     const optional<Quest*> quest = player->getQuestBook().getQuest(questJsonFilePath);
     if (!quest.has_value()) {
       VGLOG(LOG_ERR, "Failed to load quest [%s] from game save.", questJsonFilePath.c_str());
+      continue;
+    }
+    if (isRestored(quest.value())) {
       continue;
     }
     quest.value()->_currentStageIdx = std::max(0, stageIdx);
@@ -591,6 +606,9 @@ void GameState::deserializePlayerQuestBook(const rapidjson::Value& obj) const {
     const optional<Quest*> quest = player->getQuestBook().getQuest(questJsonFilePath);
     if (!quest.has_value()) {
       VGLOG(LOG_ERR, "Failed to load quest [%s] from game save.", questJsonFilePath.c_str());
+      continue;
+    }
+    if (isRestored(quest.value())) {
       continue;
     }
     // Older saves may have the last stage reached here instead of the number of stages.

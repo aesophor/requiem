@@ -25,6 +25,7 @@ class InventoryPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual void reset() override;  // AbstractPane
   virtual ControlHints::Profile getControlHintsProfile() const override;  // AbstractPane
   virtual void onLeave() override;  // AbstractPane
   virtual bool cancel() override;  // AbstractPane

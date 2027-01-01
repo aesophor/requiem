@@ -73,6 +73,12 @@ void EquipmentPane::handleInput() {
   }
 }
 
+void EquipmentPane::reset() {
+  _equipmentItems[_current]->setSelected(false);
+  _current = 0;
+  _equipmentItems[_current]->setSelected(true);
+}
+
 void EquipmentPane::selectUp() {
   if (_current == 0) {
     return;

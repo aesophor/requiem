@@ -40,6 +40,7 @@ Subtitles::Subtitles()
       _upperLetterbox{ui::ImageView::create(string{kShade})},
       _lowerLetterbox{ui::ImageView::create(string{kShade})} {
   auto winSize = Director::getInstance()->getWinSize();
+  _label->setAnchorPoint({0, .5f});
   _label->setPosition(winSize.width / 2, kSubtitlesY);
   _label->getFontAtlas()->setAliasTexParameters();
 
@@ -188,7 +189,7 @@ void Subtitles::finishCurrentSubtitle() {
 }
 
 void Subtitles::showNextSubtitleIcon() {
-  const float x = _label->getPositionX() + _label->getContentSize().width / 2 + kNextSubtitleIconGap;
+  const float x = _label->getPositionX() + _label->getContentSize().width + kNextSubtitleIconGap;
   _nextSubtitleIcon->setPosition({std::round(x), _label->getPositionY() - 1});
   _nextSubtitleIcon->setVisible(true);
 }
@@ -224,6 +225,9 @@ void Subtitles::showNextSubtitle() {
     if (const string speaker = getSpeakerOf(_currentSubtitle.text); !speaker.empty()) {
       _speaker = speaker;
     }
+    // The whole line is centered, and its letters stay where they appear.
+    _label->setString(_currentSubtitle.text);
+    _label->setPositionX(std::round((Director::getInstance()->getWinSize().width - _label->getContentSize().width) / 2));
     _label->setString("");
     _timer = 0;
     return;

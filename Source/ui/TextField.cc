@@ -55,6 +55,7 @@ TextField::TextField(const string& defaultText)
     }
 
     if (keyCode == EventKeyboard::KeyCode::KEY_BACKSPACE) {
+      _isDefaultText = false;
       if (!_buffer.empty()) {
         _buffer.pop_back();
         _label->setString(_buffer + kCursor);
@@ -64,7 +65,12 @@ TextField::TextField(const string& defaultText)
 
     if (_maxDigitCount > 0) {
       const char digit = keycode_util::keyCodeToAscii(keyCode, /*isCapsLocked=*/false, /*isShiftPressed=*/false);
-      if (std::isdigit(static_cast<unsigned char>(digit)) && static_cast<int>(_buffer.size()) < _maxDigitCount) {
+      if (!std::isdigit(static_cast<unsigned char>(digit))) {
+        return;
+      }
+      if (_isDefaultText) {
+        setString(string{digit});
+      } else if (static_cast<int>(_buffer.size()) < _maxDigitCount) {
         setString(_buffer + digit);
       }
       return;
@@ -80,6 +86,7 @@ TextField::TextField(const string& defaultText)
 
   if (!defaultText.empty()) {
     setString(defaultText);
+    _isDefaultText = true;
   }
 }
 
@@ -93,6 +100,7 @@ void TextField::update(const float delta) {
 }
 
 void TextField::setString(const string& s) {
+  _isDefaultText = false;
   _buffer = s;
   _label->setString(_buffer + kCursor);
 }

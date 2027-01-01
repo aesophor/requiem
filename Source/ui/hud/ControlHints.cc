@@ -14,6 +14,7 @@
 
 #define CONTROL_HINTS_Y 30
 #define CONTROL_HINTS_RIGHT_PADDING_X 64
+#define CONTROL_HINTS_PAUSE_MENU_RIGHT_PADDING_X 58  // ends where the panes of the pause menu end
 #define CONTROL_HINTS_MAX_ITEMS 4
 
 using namespace std;
@@ -44,12 +45,21 @@ int getGameKeysRank(const vector<EventKeyboard::KeyCode>& keyCodes) {
 }
 
 // The dialog of the pause menu takes the usual place of the control hints.
-constexpr float kBelowDialogOffsetY = -13.0f;
+constexpr float kBelowDialogOffsetY = -9.0f;
 
 bool isBelowDialog(const ControlHints::Profile profile) {
   return profile == ControlHints::Profile::PAUSE_MENU_DIALOG ||
          profile == ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE ||
          profile == ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT;
+}
+
+bool isInPauseMenu(const ControlHints::Profile profile) {
+  return profile == ControlHints::Profile::PAUSE_MENU ||
+         profile == ControlHints::Profile::PAUSE_MENU_CONFIRM ||
+         profile == ControlHints::Profile::PAUSE_MENU_TABS ||
+         profile == ControlHints::Profile::PAUSE_MENU_TABS_CONFIRM ||
+         profile == ControlHints::Profile::PAUSE_MENU_CHOOSE ||
+         isBelowDialog(profile);
 }
 
 }  // namespace
@@ -271,7 +281,8 @@ void ControlHints::normalize() {
   }
 
   const auto& winSize = Director::getInstance()->getWinSize();
-  float nextX = winSize.width - CONTROL_HINTS_RIGHT_PADDING_X;
+  float nextX = winSize.width - (isInPauseMenu(getCurrentProfile()) ? CONTROL_HINTS_PAUSE_MENU_RIGHT_PADDING_X
+                                                                    : CONTROL_HINTS_RIGHT_PADDING_X);
 
   for (int i = static_cast<int>(hints.size()) - 1; i >= 0; i--) {
     nextX -= hints[i].getContentSize().width;

@@ -3,6 +3,7 @@
 #include "ChoiceWindow.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Assets.h"
 #include "input/InputManager.h"
@@ -24,7 +25,7 @@ constexpr float kChoiceGapHeight = 16.0f;
 constexpr float kTitleHeight = 26.0f;
 constexpr float kMarginBottom = 8.0f;
 constexpr float kTriangleOffsetY = 2.0f;
-const Vec2 kListViewPos{5, 13};
+constexpr float kListViewY = 13.0f;
 
 }  // namespace
 
@@ -40,7 +41,9 @@ ChoiceWindow::ChoiceWindow(const string& title, vector<Choice> choices)
          kTitleHeight + kChoiceGapHeight * _choices.size() + kMarginBottom);
 
   _contentLayout->setLayoutType(ui::Layout::Type::ABSOLUTE);
-  _choiceListView->getLayout()->setPosition(kListViewPos);
+  // The list view is as far from the left edge of the window as its text is from the right edge.
+  _choiceListView->getLayout()->setPosition(
+      {std::floor((_size.width - kPaddingX - _choiceListView->getContentSize().width) / 2), kListViewY});
   _contentLayout->addChild(_choiceListView->getLayout());
 }
 
@@ -58,6 +61,7 @@ void ChoiceWindow::setVisible(bool visible) {
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
   if (!isVisible() && visible) {
     controlHints->pushProfile(ControlHints::Profile::CHOICE);
+    setOpaque(true);  // there's only text in this window, so nothing else should shine through
   } else if (isVisible() && !visible) {
     controlHints->popProfile();
   }

@@ -76,6 +76,11 @@ bool InventoryPane::cancel() {
   return true;
 }
 
+void InventoryPane::reset() {
+  _tabView->selectTab(0);
+  _itemListView->resetSelection();
+}
+
 void InventoryPane::handleInput() {
   // There are no tabs to switch between while an equipment is being selected.
   if (!_isSelectingEquipment && IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_LEFT_ARROW)) {

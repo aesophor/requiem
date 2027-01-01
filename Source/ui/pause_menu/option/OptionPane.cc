@@ -2,6 +2,7 @@
 
 #include "OptionPane.h"
 
+#include <filesystem>
 #include <vector>
 
 #include "Assets.h"
@@ -46,7 +47,8 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
       if (GameState(GameState::kQuickSaveFilePath).load()) {
         pauseMenu->close();
       } else {
-        pauseMenu->getDialog()->showMessage("There is no saved game.");
+        pauseMenu->getDialog()->showMessage(filesystem::exists(GameState::kQuickSaveFilePath) ? "The saved game can't be read."
+                                                                                              : "There is no saved game.");
       }
     }},
     {"Quit", "Go back to the main menu. Save your game first.", []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},

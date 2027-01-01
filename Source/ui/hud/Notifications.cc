@@ -23,11 +23,19 @@ bool isTelling() {
   return scene->getDialogueManager()->getSubtitles()->isOngoing();
 }
 
-// A dialogue may open a window (e.g. to trade), and the player may type into
-// the console at any time. Both want to see the response at once.
-bool isPlayerWaitingForResponse() {
+// A window is drawn on top of the notifications.
+bool isWindowOpen() {
+  return !SceneManager::the().getCurrentScene<GameScene>()->getWindowManager()->isEmpty();
+}
+
+bool isDialogueMenuOpen() {
   auto scene = SceneManager::the().getCurrentScene<GameScene>();
-  return !scene->getWindowManager()->isEmpty() || scene->getConsole()->isVisible();
+  return scene->getDialogueManager()->getDialogueMenu()->getLayer()->isVisible();
+}
+
+// The player may type into the console at any time, and wants to see the response at once.
+bool isConsoleOpen() {
+  return SceneManager::the().getCurrentScene<GameScene>()->getConsole()->isVisible();
 }
 
 }  // namespace
@@ -36,7 +44,7 @@ Notifications::Notifications()
     : TimedLabelService{kStartingX, kStartingY, kMaxLabelCount, kMaxLabelLifetime, TimedLabelService::TimedLabel::kLeft} {}
 
 void Notifications::show(const string& message, const Color4B& textColor) {
-  if (!_isMuted && isTelling() && !isPlayerWaitingForResponse()) {
+  if (!_isMuted && (isWindowOpen() || (isTelling() && !isConsoleOpen()))) {
     _heldMessages.emplace_back(message, textColor);
     return;
   }
@@ -48,6 +56,13 @@ string Notifications::toItemText(const string& itemName, const int amount) {
 }
 
 void Notifications::update(const float delta) {
+  // What's already shown waits behind the window, and goes on once the window is closed.
+  if (isWindowOpen()) {
+    _layer->setVisible(false);
+    return;
+  }
+  _layer->setVisible(!isDialogueMenuOpen() || isConsoleOpen());
+
   TimedLabelService::update(delta);
 
   if (_heldMessages.empty() || isTelling()) {

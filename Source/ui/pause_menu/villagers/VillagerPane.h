@@ -20,6 +20,7 @@ class VillagerPane final : public AbstractPane {
 
   virtual void update() override;  // AbstractPane
   virtual void handleInput() override;  // AbstractPane
+  virtual void reset() override;  // AbstractPane
 
  private:
   ax::ui::ImageView* _background;

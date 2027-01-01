@@ -163,6 +163,14 @@ void PauseMenu::setVisible(bool visible) {
   Audio::the().playSfx(kSfxOpenClosePauseMenu);
 }
 
+void PauseMenu::reset() {
+  _dialog->close();
+  for (const auto& pane : _panes) {
+    pane->reset();
+  }
+  show(Pane::INVENTORY);
+}
+
 void PauseMenu::close() {
   if (!isVisible()) {
     return;

@@ -44,6 +44,8 @@ class ListView {
   virtual void scrollUp();
   virtual void scrollDown();
   void selectFirst();
+  // Select the first one as soon as setObjects() is called. The current objects may be gone already.
+  inline void resetSelection() { _current = 0; _firstVisibleIndex = 0; }
 
   void showFrom(int index);  // show n ListViewItems starting from the specified index.
 

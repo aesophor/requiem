@@ -31,6 +31,10 @@ void VillagerPane::update() {
   _villagerListView->showMetVillagers();
 }
 
+void VillagerPane::reset() {
+  _villagerListView->resetSelection();
+}
+
 void VillagerPane::handleInput() {
   if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_UP_ARROW)) {
     _villagerListView->selectUp();

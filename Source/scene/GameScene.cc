@@ -223,12 +223,14 @@ void GameScene::update(const float delta) {
     if (_isTerminating) {
       return;
     }
-    _shade->getImageView()->runAction(Sequence::createWithTwoActions(
+    _shade->getImageView()->runAction(Sequence::create(
         FadeIn::create(Shade::kFadeInSec * 5),
+        DelayTime::create(_shade->hasText() ? Shade::kHoldTextSec : 0),
         CallFunc::create([]() {
           SceneManager::the().popScene();
           Audio::the().playBgm(assets::kMainThemeBgm);
-        })
+        }),
+        nullptr
     ));
     _isTerminating = true;
     return;

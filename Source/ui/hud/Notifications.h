@@ -17,7 +17,8 @@ class Notifications final : public TimedLabelService {
   virtual ~Notifications() override = default;
 
   // During a dialogue or a narration, the message is held back until it ends, so that
-  // e.g. an item isn't announced before the line that hands it over.
+  // e.g. an item isn't announced before the line that hands it over. The same goes for
+  // an open window, which would cover the message.
   virtual void show(const std::string& message, const ax::Color4B& textColor=colorscheme::kWhite) override;  // TimedLabelService
 
   void update(const float delta);

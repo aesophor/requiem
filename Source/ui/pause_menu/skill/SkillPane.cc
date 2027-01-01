@@ -48,6 +48,11 @@ ControlHints::Profile SkillPane::getControlHintsProfile() const {
                                               : ControlHints::Profile::PAUSE_MENU_TABS_CONFIRM;
 }
 
+void SkillPane::reset() {
+  _tabView->selectTab(0);
+  _skillListView->resetSelection();
+}
+
 void SkillPane::handleInput() {
   if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_LEFT_ARROW)) {
     _tabView->selectPrev();

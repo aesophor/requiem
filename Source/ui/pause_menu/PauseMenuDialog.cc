@@ -3,6 +3,7 @@
 #include "PauseMenuDialog.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Assets.h"
 #include "input/InputManager.h"
@@ -14,6 +15,13 @@ using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+constexpr float kRightX = 480.0f;  // where the panes of the pause menu end
+constexpr float kOptionGap = 15.0f;
+
+}  // namespace
 
 PauseMenuDialog::PauseMenuDialog(PauseMenu* pauseMenu)
     : AbstractPane{pauseMenu, TableLayout::create()},
@@ -28,22 +36,24 @@ PauseMenuDialog::PauseMenuDialog(PauseMenu* pauseMenu)
 }
 
 void PauseMenuDialog::update() {
-  const auto& winSize = ax::Director::getInstance()->getWinSize();
   // Automatically position the options :-)
-  int count = 1;
   float optionWidth = 0;
-
   for (const auto& option : _options) {
-    optionWidth = std::max(optionWidth, option->getWidth());
+    if (option->isVisible()) {
+      optionWidth = std::max(optionWidth, option->getWidth());
+    }
   }
+
+  // The last one ends at `kRightX`.
+  float nextX = -1;
 
   for (int i = static_cast<int>(_options.size()) - 1; i >= 0; i--) {
     if (!_options[i]->isVisible()) {
       continue;
     }
     Option* option = _options[i].get();
-    option->getLayout()->setPositionX(winSize.width - 110 - (optionWidth + 15) * count);
-    count++;
+    nextX = nextX < 0 ? std::round(kRightX - option->getWidth()) : nextX - std::round(optionWidth + kOptionGap);
+    option->getLayout()->setPositionX(nextX);
   }
 }
 
@@ -178,7 +188,7 @@ PauseMenuDialog::Option::Option(const string& text, const function<void ()>& han
 }
 
 float PauseMenuDialog::Option::getWidth() const {
-  return _icon->getContentSize().width + _label->getContentSize().width;
+  return _icon->getContentSize().width + _kIconLabelGap + _label->getContentSize().width;
 }
 
 }  // namespace requiem

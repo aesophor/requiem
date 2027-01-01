@@ -54,6 +54,11 @@ void QuestPane::update() {
   }
 }
 
+void QuestPane::reset() {
+  _tabView->selectTab(0);
+  _questListView->resetSelection();
+}
+
 void QuestPane::handleInput() {
   if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_LEFT_ARROW)) {
     _tabView->selectPrev();

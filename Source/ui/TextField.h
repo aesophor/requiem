@@ -32,7 +32,7 @@ class TextField {
   inline void setOnDismiss(const std::function<void ()>& onDismiss) { _onDismiss = onDismiss; }
   // Leaving with ESC. Without this, ESC does nothing.
   inline void setOnCancel(const std::function<void ()>& onCancel) { _onCancel = onCancel; }
-  // Accept nothing but at most `maxLength` digits.
+  // Accept nothing but at most `maxLength` digits. The first one replaces the default text.
   inline void setDigitsOnly(const int maxLength) { _maxDigitCount = maxLength; }
   inline void setExtraOnKeyPressed(const InputManager::OnKeyPressedEvLstnr& extraOnKeyPressed) {
     _extraOnKeyPressed = extraOnKeyPressed;
@@ -59,6 +59,7 @@ class TextField {
   ax::EventKeyboard::KeyCode _dismissKey;
 
   int _maxDigitCount{};  // 0: accept any text
+  bool _isDefaultText{};  // nothing has been typed or deleted yet
 
   float _timer{};
   bool _isReceivingInput{};

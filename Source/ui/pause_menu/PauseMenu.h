@@ -67,6 +67,8 @@ class PauseMenu final : public Controllable {
   void setVisible(bool visible);
   // Close the menu along with anything open inside of it.
   void close();
+  // Forget which page, tabs and rows are selected, e.g. since another game has been loaded.
+  void reset();
   // Show the keys of whatever receives the input at the moment.
   void updateControlHints() const;
 

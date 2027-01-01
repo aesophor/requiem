@@ -90,11 +90,18 @@ void TradeListView::confirm() {
     return;
   }
 
-  if (item->getAmount() == 1) {
+  int maxAmount = item->getAmount();
+  if (!_tradeWindow->isFree()) {  // what's for sale always has a price
+    maxAmount = std::min(maxAmount, buyer->getGoldBalance() / item->getItemProfile().price);
+  }
+
+  if (maxAmount == 0) {
+    refuseForLackOfGold(buyer);
+
+  } else if (item->getAmount() == 1) {
     doTrade(buyer, seller, item, 1);
 
   } else {
-    const int maxAmount = item->getAmount();
     auto window = std::make_unique<AmountSelectionWindow>(maxAmount);
     AmountSelectionWindow* windowRawPtr = window.get();
 
@@ -165,6 +172,11 @@ void TradeListView::showCharactersItemByType(Character* owner, Item::Type itemTy
   updateDesc();
 }
 
+void TradeListView::refuseForLackOfGold(Character* buyer) {
+  refuse(dynamic_cast<Player*>(buyer) ? "You don't have enough gold."
+                                      : buyer->getCharacterProfile().name + " doesn't have enough gold.");
+}
+
 void TradeListView::doTrade(Character* buyer,
                             Character* seller,
                             Item* item,
@@ -179,8 +191,7 @@ void TradeListView::doTrade(Character* buyer,
   auto buyingPlayer = dynamic_cast<Player*>(buyer);
   const int totalPrice = item->getItemProfile().price * amount;
   if (buyer->getGoldBalance() < totalPrice) {
-    refuse(buyingPlayer ? "You don't have enough gold."
-                        : buyer->getCharacterProfile().name + " doesn't have enough gold.");
+    refuseForLackOfGold(buyer);
     return;
   }
 

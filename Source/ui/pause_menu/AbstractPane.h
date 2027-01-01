@@ -26,6 +26,8 @@ class AbstractPane {
   virtual ControlHints::Profile getControlHintsProfile() const { return ControlHints::Profile::PAUSE_MENU; }
   // Called when another page is shown or the menu is closed. Don't leave anything half-done.
   virtual void onLeave() {}
+  // Go back to the first tab and the first row. What's listed here may not exist anymore.
+  virtual void reset() {}
   // Called when ESC is pressed. Returns false if there's nothing to cancel, so the menu should be closed.
   virtual bool cancel() { return false; }
 

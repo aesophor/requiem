@@ -33,6 +33,7 @@ void Shade::showText(const string& text) {
   label->setOpacity(0);
   label->runAction(FadeIn::create(kFadeInSec));
   scene->addChild(label, z_order::kShade + 1);
+  _hasText = true;
 }
 
 }  // namespace requiem
