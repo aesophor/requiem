@@ -2,6 +2,8 @@
 
 #include "HeaderPane.h"
 
+#include <cmath>
+
 #include "Assets.h"
 #include "ui/Colorscheme.h"
 #include "ui/pause_menu/PauseMenu.h"
@@ -16,17 +18,24 @@ HeaderPane::HeaderPane(PauseMenu* pauseMenu) : AbstractPane{pauseMenu} {
   _layout->setLayoutType(ui::Layout::Type::RELATIVE);
   _layout->setAnchorPoint({0, 1});  // Make top-left (0, 0)
 
-  float nextX = 0;
+  float labelsWidth = 0;
   for (int i = 0; i < PauseMenu::Pane::SIZE; i++) {
     Label* label = Label::createWithTTF(PauseMenu::_kPaneNames[i], string{kTitleFont}, kRegularFontSize);
     label->setTextColor(colorscheme::kGrey);
     label->setAnchorPoint({0, 0.5f});
-    label->setPositionX(nextX + _kOptionGap * i);
     label->getFontAtlas()->setAliasTexParameters();
     _layout->addChild(label);
 
     _labels.push_back(label);
-    nextX += label->getContentSize().width;
+    labelsWidth += label->getContentSize().width;
+  }
+
+  // Spread the labels evenly.
+  const float gap = (_kWidth - labelsWidth) / (PauseMenu::Pane::SIZE - 1);
+  float nextX = 0;
+  for (auto label : _labels) {
+    label->setPositionX(std::round(nextX));
+    nextX += label->getContentSize().width + gap;
   }
 
   select(PauseMenu::Pane::INVENTORY);

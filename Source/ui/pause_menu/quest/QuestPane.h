@@ -20,6 +20,9 @@ class QuestPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override {  // AbstractPane
+    return ControlHints::Profile::PAUSE_MENU_TABS;
+  }
 
  private:
   ax::ui::ImageView* _background;

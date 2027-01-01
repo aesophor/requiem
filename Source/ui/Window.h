@@ -3,10 +3,12 @@
 #ifndef REQUIEM_UI_WINDOW_H_
 #define REQUIEM_UI_WINDOW_H_
 
+#include <cmath>
 #include <string>
 
 #include <axmol.h>
 #include <2d/Label.h>
+#include <2d/Layer.h>
 #include <ui/UILayout.h>
 #include <ui/UIImageView.h>
 
@@ -37,6 +39,8 @@ class Window : public Controllable {
   inline const ax::Size& getSize() const { return _size; }
 
   void setTitle(const std::string& title);
+  // A window is slightly transparent, unless it's shown on top of another window.
+  void setOpaque(bool opaque);
 
  protected:
   // Place the window at the center, and place `_titleLabel` as well as
@@ -44,7 +48,7 @@ class Window : public Controllable {
   void normalize(bool init=false);
 
   inline void setPosition(const ax::Vec2& position) { _position = position; }
-  inline void setSize(const ax::Size& size) { _size = size; }
+  inline void setSize(const ax::Size& size) { _size = {std::ceil(size.width), std::ceil(size.height)}; }
 
   ax::Layer* _layer;
 
@@ -61,10 +65,12 @@ class Window : public Controllable {
   ax::ui::ImageView* _leftBg;
   ax::ui::ImageView* _rightBg;
   ax::ui::ImageView* _bottomBg;
-  
+  ax::LayerColor* _opaqueBg;
+
   bool _isVisible{};
   ax::Vec2 _position{0, 0};
   ax::Size _size;
+  float _offsetY{15.0f};  // from the center of the screen, which leaves room for the control hints
 };
 
 }  // namespace requiem

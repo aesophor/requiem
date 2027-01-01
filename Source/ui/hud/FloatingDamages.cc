@@ -8,6 +8,7 @@
 #include "character/Player.h"
 #include "character/Npc.h"
 #include "ui/Colorscheme.h"
+#include "ui/TextShadow.h"
 #include "util/AxUtil.h"
 
 using namespace std;
@@ -68,7 +69,7 @@ void FloatingDamages::show(Character* character, int damage) {
   DamageLabel dmg(std::to_string(damage), 1.5f);
   if (dynamic_cast<Player*>(character) ||
       dynamic_cast<Npc*>(character)->isPlayerLeaderOfParty()) {
-    dmg.label->setTextColor(colorscheme::kRed);
+    dmg.label->setTextColor(colorscheme::kLightRed);
   }
   const auto& characterPos = character->getBody()->GetPosition();
   float x = characterPos.x * kPpm;
@@ -91,6 +92,7 @@ FloatingDamages::DamageLabel::DamageLabel(const string& text, const float lifeti
     : label{Label::createWithTTF(text, string{kRegularFont}, kRegularFontSize)},
       lifetime{lifetime} {
   label->getFontAtlas()->setAliasTexParameters();
+  text_shadow::add(label);
 }
 
 }  // namespace requiem

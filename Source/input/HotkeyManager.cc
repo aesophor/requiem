@@ -2,14 +2,24 @@
 
 #include "HotkeyManager.h"
 
+#include <algorithm>
+#include <cctype>
+
 #include "input/InputManager.h"
 #include "ui/pause_menu/PauseMenuDialog.h"
+#include "util/KeyCodeUtil.h"
 #include "util/Logger.h"
 
 using namespace std;
 USING_NS_AX;
 
 namespace requiem {
+
+string HotkeyManager::getKeyName(EventKeyboard::KeyCode keyCode) {
+  string ret = keycode_util::keyCodeToString(keyCode);
+  std::transform(ret.begin(), ret.end(), ret.begin(), [](unsigned char c) { return std::toupper(c); });
+  return ret;
+}
 
 shared_ptr<Keybindable> HotkeyManager::getHotkeyAction(EventKeyboard::KeyCode keyCode) const {
   for (size_t i = 0; i < kBindableKeys.size(); i++) {
@@ -56,9 +66,16 @@ void HotkeyManager::clearHotkeyAction(EventKeyboard::KeyCode keyCode) {
 }
 
 void HotkeyManager::promptHotkey(shared_ptr<Keybindable> keybindable, PauseMenuDialog* pauseMenuDialog) {
-  auto onKeyPressedEvLstnr = [this, keybindable, pauseMenuDialog](EventKeyboard::KeyCode keyCode, Event*, bool&) {
-    setHotkeyAction(keyCode, keybindable);
-    pauseMenuDialog->setVisible(false);
+  auto onKeyPressedEvLstnr = [this, keybindable, pauseMenuDialog](EventKeyboard::KeyCode keyCode, Event*, bool& shouldReleaseKey) {
+    // No matter what this key is for, it's only meant for this prompt.
+    shouldReleaseKey = true;
+
+    if (std::find(kBindableKeys.begin(), kBindableKeys.end(), keyCode) != kBindableKeys.end()) {
+      setHotkeyAction(keyCode, keybindable);
+    } else if (keyCode != EventKeyboard::KeyCode::KEY_ESCAPE) {
+      return;
+    }
+    pauseMenuDialog->close();
     pauseMenuDialog->getPauseMenu()->update();
 
     // Everything done. Now it is safe to clear this functor.

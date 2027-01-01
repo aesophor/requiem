@@ -3,9 +3,12 @@
 #include "Window.h"
 
 #include <cassert>
+#include <cmath>
 
 #include "Assets.h"
+#include "ui/Colorscheme.h"
 #include "ui/TableLayout.h"
+#include "util/AxUtil.h"
 #include "util/Logger.h"
 
 #define DEFAULT_TITLE "Window Title"
@@ -37,6 +40,7 @@ Window::Window(const float width, const float height)
       _leftBg{ui::ImageView::create(string{kWindowLeftBg})},
       _rightBg{ui::ImageView::create(string{kWindowRightBg})},
       _bottomBg{ui::ImageView::create(string{kWindowBottomBg})},
+      _opaqueBg{LayerColor::create(colorscheme::kWindow)},
       _size(width, height) {
   // All {topLeft,topRight,bottomLeft,bottomRight}Bg images
   // should be squares and be of the same size.
@@ -49,6 +53,14 @@ Window::Window(const float width, const float height)
   assert(_topLeftBg->getContentSize().height == _topRightBg->getContentSize().height &&
          _topLeftBg->getContentSize().height == _bottomLeftBg->getContentSize().height &&
          _topLeftBg->getContentSize().height == _bottomRightBg->getContentSize().height);
+
+  for (auto imageView : {_contentBg, _topLeftBg, _topRightBg, _bottomLeftBg, _bottomRightBg,
+                         _topBg, _leftBg, _rightBg, _bottomBg}) {
+    ax_util::setAliasTexParameters(imageView);
+  }
+
+  _opaqueBg->setVisible(false);
+  _layer->addChild(_opaqueBg, -1);
 
   normalize(/*init=*/true);
 }
@@ -78,6 +90,10 @@ void Window::setVisible(bool visible) {
   _layer->setVisible(visible);
 }
 
+void Window::setOpaque(bool opaque) {
+  _opaqueBg->setVisible(opaque);
+}
+
 void Window::setTitle(const string& title) {
   _titleLabel->setString(title);
   normalize();
@@ -96,10 +112,13 @@ void Window::normalize(bool init) {
   }
 
   const auto winSize = Director::getInstance()->getWinSize();
-  _position.x = winSize.width / 2 - _size.width / 2;
-  _position.y = winSize.height / 2 + _size.height / 2;
-  _position.y += 15;
+  _position.x = std::round(winSize.width / 2 - _size.width / 2);
+  _position.y = std::round(winSize.height / 2 + _size.height / 2 + _offsetY);
   layout->setPosition(_position);
+
+  // Leave out the outermost pixels, since the corners are round.
+  _opaqueBg->setContentSize({_size.width - 2, _size.height - 2});
+  _opaqueBg->setPosition(_position.x + 1, _position.y - _size.height + 1);
 
   const float cornerBgSideLength = _topLeftBg->getContentSize().width;
   const Size contentBgSize = {_size.width - cornerBgSideLength * 2,
@@ -151,7 +170,8 @@ void Window::normalize(bool init) {
   }
 
   // Place the title label slightly below the window's upper edge.
-  const float titleX = _position.x + _size.width / 2;
+  const float titleWidth = _titleLabel->getContentSize().width;
+  const float titleX = std::round(_position.x + _size.width / 2 - titleWidth / 2) + titleWidth / 2;
   const float titleY = _position.y + TITLE_LABEL_OFFSET_Y;
   _titleLabel->setPosition(titleX, titleY);
   _titleLabel->getFontAtlas()->setAliasTexParameters();

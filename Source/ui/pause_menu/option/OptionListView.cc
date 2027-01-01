@@ -15,25 +15,36 @@ namespace requiem {
 namespace {
 
 constexpr int kVisibleItemCount = 5;
-constexpr float kWidth = 289.5f;
+constexpr float kWidth = 290.0f;
 constexpr float kHeight = 120.0f;
 constexpr float kItemGapHeight = 25.0f;
+
+constexpr float kDescLabelX = 5.0f;
+constexpr float kDescLabelY = -132.0f;
 
 }  // namespace
 
 OptionListView::OptionListView(PauseMenu* pauseMenu)
     : ListView<Option*>{kVisibleItemCount, kWidth, kHeight, kItemGapHeight, kItemRegular, kItemHighlighted},
-      _pauseMenu{pauseMenu} {
+      _pauseMenu{pauseMenu},
+      _descLabel{Label::createWithTTF("", std::string{kRegularFont}, kRegularFontSize)} {
   // _setObjectCallback is called at the end of ListView<T>::ListViewItem::setObject()
   // see ui/ListView.h
   _setObjectCallback = [](ListViewItem* listViewItem, Option* option) {
     Label* label = listViewItem->getLabel();
-    label->setString(option->first);
+    label->setString(option->name);
   };
+
+  _descLabel->getFontAtlas()->setAliasTexParameters();
+  _descLabel->setAnchorPoint({0, 1});
+  _descLabel->setPosition({kDescLabelX, kDescLabelY});
+  _descLabel->setWidth(kWidth - kDescLabelX * 2);
+  _descLabel->enableWrap(true);
+  _layout->addChild(_descLabel);
 }
 
 void OptionListView::confirm() {
-  const auto& optionHandler = getSelectedObject()->second;
+  const auto& optionHandler = getSelectedObject()->handler;
   PauseMenuDialog* dialog = _pauseMenu->getDialog();
   dialog->reset();
   dialog->setMessage("Are you sure?");
@@ -46,11 +57,24 @@ void OptionListView::confirm() {
   dialog->show();
 }
 
+void OptionListView::selectUp() {
+  ListView<Option*>::selectUp();
+  updateDesc();
+}
+
+void OptionListView::selectDown() {
+  ListView<Option*>::selectDown();
+  updateDesc();
+}
+
 void OptionListView::selectFirst() {
-  _current = 0;
-  _firstVisibleIndex = 0;
-  showFrom(_firstVisibleIndex);
-  _listViewItems.front()->setSelected(true);
+  ListView<Option*>::selectFirst();
+  updateDesc();
+}
+
+void OptionListView::updateDesc() {
+  const Option* option = getSelectedObject();
+  _descLabel->setString(option ? option->desc : "");
 }
 
 }  // namespace requiem

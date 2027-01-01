@@ -63,10 +63,14 @@ class PauseMenu final : public Controllable {
   Player* getPlayer() const;
 
   inline bool isVisible() const { return _layer->isVisible(); }
+  // Hiding it is what ESC does: if a dialog or a choice is open inside of the menu, only that is cancelled.
   void setVisible(bool visible);
+  // Close the menu along with anything open inside of it.
+  void close();
+  // Show the keys of whatever receives the input at the moment.
+  void updateControlHints() const;
 
  private:
-  ControlHints::Profile getControlHintsProfile() const;
   void initMainPane(int index, std::unique_ptr<AbstractPane> pane);
 
   ax::Layer* _layer;

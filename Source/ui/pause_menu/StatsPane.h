@@ -28,8 +28,8 @@ class StatsPane final : public AbstractPane {
 
   static inline constexpr float _kPadLeft = 10.0f;
   static inline constexpr float _kPadRight = 10.0f;
-  static inline constexpr float _kRowHeight = 16.0f;
-  static inline constexpr float _kSectionHeight = 8.0f;
+  static inline constexpr float _kRowHeight = 14.0f;
+  static inline constexpr float _kSectionHeight = 6.0f;
 
   ax::ui::ImageView* _background;
 
@@ -39,6 +39,8 @@ class StatsPane final : public AbstractPane {
   ax::Label* _magicka;
   ax::Label* _stamina;
 
+  ax::Label* _attack;
+  ax::Label* _defense;
   ax::Label* _attackRange;
   ax::Label* _attackSpeed;
   ax::Label* _moveSpeed;

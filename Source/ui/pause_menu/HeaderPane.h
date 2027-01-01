@@ -28,7 +28,7 @@ class HeaderPane final : public AbstractPane {
   inline int getCurrentIndex() const { return _currentIndex; }
 
  private:
-  static inline constexpr float _kOptionGap = 30.0f;
+  static inline constexpr float _kWidth = 480.0f;  // from the left edge of StatsPane to the right edge of the page
 
   std::vector<ax::Label*> _labels;
   int _currentIndex{};

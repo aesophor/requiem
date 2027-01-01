@@ -25,13 +25,20 @@ class InventoryPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override;  // AbstractPane
+  virtual void onLeave() override;  // AbstractPane
+  virtual bool cancel() override;  // AbstractPane
 
+  // Let the player choose what to wear in the given slot, and then go back to EquipmentPane.
   void selectEquipment(Equipment::Type equipmentType);
 
  private:
+  void setSelectingEquipment(bool isSelectingEquipment);
+
   ax::ui::ImageView* _background;
   std::unique_ptr<TabView> _tabView;
   std::unique_ptr<ItemListView> _itemListView;
+  ax::Label* _selectingEquipmentLabel;  // takes the place of the tabs
 
   // These two variables are necessary when
   // the inventory pane is to select a equipment.

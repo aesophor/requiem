@@ -11,6 +11,8 @@ namespace fs = std::filesystem;
 
 namespace requiem {
 
+class Character;
+
 class GameState final {
  public:
   explicit GameState(const fs::path& saveFilePath)
@@ -35,8 +37,11 @@ class GameState final {
   rapidjson::Value serializePlayerState() const;
   void deserializePlayerState(const rapidjson::Value& obj) const;
 
-  rapidjson::Value serializePlayerInventory() const;
   void deserializePlayerInventory(const rapidjson::Value& obj) const;
+
+  // Used for both the player and the members of the player's party.
+  rapidjson::Value serializeInventory(const Character& character) const;
+  void deserializeInventory(const rapidjson::Value& obj, Character& character) const;
 
   rapidjson::Value serializePlayerSkills() const;
   void deserializePlayerSkills(const rapidjson::Value& obj) const;

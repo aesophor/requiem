@@ -2,6 +2,9 @@
 
 #include "DialogueListView.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "Assets.h"
 #include "Constants.h"
 #include "gameplay/DialogueManager.h"
@@ -9,6 +12,7 @@
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "ui/dialogue/DialogueListView.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -20,8 +24,9 @@ namespace {
 
 constexpr auto kVisibleItemCount = 5;
 constexpr auto kWidth = 0;  // The position of _scrollBar will be updated dynamically
-constexpr auto kHeight = 83;
+constexpr auto kHeight = 75;
 constexpr auto kItemGapHeight = DialogueListView::kItemGapHeight;
+constexpr auto kMaxRight = 360.0f;  // leaves room for the scroll bar and the control hints
 
 }  // namespace
 
@@ -31,6 +36,7 @@ DialogueListView::DialogueListView(DialogueMenu* dialogMenu)
 
   _setSelectedCallback = [](ListView::ListViewItem* listViewItem, bool selected) {
     listViewItem->getIcon()->loadTexture((selected) ? string{kDialogueTriangle} : string{kEmptyImage});
+    ax_util::setAliasTexParameters(listViewItem->getIcon());
   };
 
   _setObjectCallback = [](ListView::ListViewItem* listViewItem, Dialogue* dialogue) {
@@ -98,12 +104,22 @@ int DialogueListView::getVisibleItemCount() const {
   return std::min<int>(_objects.size(), kVisibleItemCount);
 }
 
+Vec2 DialogueListView::getTextPosition() const {
+  const auto& item = _listViewItems.front();
+  return item->getLayout()->getPosition() + item->getLabel()->getPosition();
+}
+
+float DialogueListView::getTextHeight() const {
+  return _listViewItems.front()->getLabel()->getContentSize().height;
+}
+
 void DialogueListView::updatePosition() {
   auto winSize = Director::getInstance()->getWinSize();
   auto listViewSize = getContentSize();  // defined in ui/ListView.h
 
   // Try to re-center the DialogueListView by calculating a `newPositionX` for it.
-  float newPositionX = winSize.width / 2 - listViewSize.width / 2 - 12.0;
+  const float centeredX = winSize.width / 2 - listViewSize.width / 2 - 12.0f;
+  const float newPositionX = std::floor(std::min(centeredX, kMaxRight - listViewSize.width));
   _layout->setPositionX(newPositionX);
 
   // Update the positionX of _scrollBar.

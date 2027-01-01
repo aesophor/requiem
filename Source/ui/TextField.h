@@ -30,6 +30,10 @@ class TextField {
 
   inline void setOnSubmit(const std::function<void ()>& onSubmit) { _onSubmit = onSubmit; }
   inline void setOnDismiss(const std::function<void ()>& onDismiss) { _onDismiss = onDismiss; }
+  // Leaving with ESC. Without this, ESC does nothing.
+  inline void setOnCancel(const std::function<void ()>& onCancel) { _onCancel = onCancel; }
+  // Accept nothing but at most `maxLength` digits.
+  inline void setDigitsOnly(const int maxLength) { _maxDigitCount = maxLength; }
   inline void setExtraOnKeyPressed(const InputManager::OnKeyPressedEvLstnr& extraOnKeyPressed) {
     _extraOnKeyPressed = extraOnKeyPressed;
   }
@@ -47,11 +51,14 @@ class TextField {
   std::string _buffer;
   std::function<void ()> _onSubmit;
   std::function<void ()> _onDismiss;
+  std::function<void ()> _onCancel;
   InputManager::OnKeyPressedEvLstnr _onKeyPressed;
   InputManager::OnKeyPressedEvLstnr _extraOnKeyPressed;
 
   // The keyCode of the key which will dismiss this TextField
   ax::EventKeyboard::KeyCode _dismissKey;
+
+  int _maxDigitCount{};  // 0: accept any text
 
   float _timer{};
   bool _isReceivingInput{};

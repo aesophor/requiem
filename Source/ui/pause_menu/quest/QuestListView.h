@@ -28,8 +28,11 @@ class QuestListView final : public ListView<Quest*> {
   static std::string generateDesc(const Quest* q);
 
  private:
+  void updateDesc();
+
   PauseMenu* _pauseMenu;
   ax::Label* _descLabel;
+  bool _isShowingAllQuests{};
 };
 
 }  // namespace requiem

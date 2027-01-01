@@ -3,6 +3,7 @@
 #include "TimedLabelService.h"
 
 #include "Assets.h"
+#include "ui/TextShadow.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -35,11 +36,12 @@ void TimedLabelService::update(const float delta) {
       // Also remove the notification object from _labelQueue.
       auto& q = _labelQueue;
       q.erase(std::remove(q.begin(), q.end(), notification), q.end());
+      break;  // the iterators are invalid now, so the others expire during the next updates
     }
   }
 }
 
-void TimedLabelService::show(const string& message) {
+void TimedLabelService::show(const string& message, const Color4B& textColor) {
   if (_isMuted) {
     return;
   }
@@ -51,9 +53,9 @@ void TimedLabelService::show(const string& message) {
     _labelQueue.pop_front();
   }
 
-  // Move previous notifications up.
-  for (auto label : _labelQueue) {
-    label.label->runAction(MoveBy::create(_kMoveUpDuration, {_kDeltaX, _kDeltaY}));
+  // Move previous notifications up, including those which are fading out.
+  for (auto label : _layer->getChildren()) {
+    label->runAction(MoveBy::create(_kMoveUpDuration, {_kDeltaX, _kDeltaY}));
   }
 
   // Display the new notification.
@@ -61,6 +63,7 @@ void TimedLabelService::show(const string& message) {
   // the children that are in the _layer at that moment. If we create a label/sprite
   // afterwards, the mask is the default one, even if we add it as a child of that layer.
   TimedLabel timedLabel(message, _kLabelLifetime, _kAlignment);
+  timedLabel.label->setTextColor(textColor);
   timedLabel.label->setPosition(_kStartingX, _kStartingY);
   timedLabel.label->runAction(MoveBy::create(_kMoveUpDuration, {_kDeltaX, _kDeltaY}));
   _labelQueue.push_back(timedLabel);
@@ -74,6 +77,7 @@ TimedLabelService::TimedLabel::TimedLabel(const string& text, const float lifeti
       lifetime{lifetime} {
   label->setAnchorPoint(alignment);
   label->getFontAtlas()->setAliasTexParameters();
+  text_shadow::add(label);
 }
 
 }  // namespace requiem

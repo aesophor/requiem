@@ -20,11 +20,13 @@ namespace requiem {
 
 class AmountSelectionWindow final : public Window {
  public:
-  AmountSelectionWindow();
+  // The player can enter an amount from 1 to `maxAmount`.
+  explicit AmountSelectionWindow(const int maxAmount);
   virtual ~AmountSelectionWindow();
 
   virtual void update(const float delta) override;  // Window
   virtual void handleInput() override;  // Window
+  virtual void setVisible(bool visible) override;  // Window
 
   inline TextField* getTextField() { return &_textField; }
 

@@ -28,6 +28,9 @@ void WindowManager::push(unique_ptr<Window> window) {
   // Ensure that `_defaultCameraMask` is set on newly rendered window.
   window->getLayer()->setCameraMask(_cameraMask);
 
+  // Keep what's underneath from being mixed with the text of this window.
+  window->setOpaque(!_windows.empty());
+
   // Show window.
   window->setVisible(true);
   _scene->addChild(window->getLayer(), kWindowBottom + static_cast<int>(_windows.size()));

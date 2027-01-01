@@ -5,13 +5,14 @@
 #include <cassert>
 
 #include "character/Player.h"
+#include "input/HotkeyManager.h"
 #include "input/Keybindable.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "ui/Colorscheme.h"
 #include "ui/pause_menu/PauseMenu.h"
 #include "ui/pause_menu/PauseMenuDialog.h"
 #include "util/AxUtil.h"
-#include "util/KeyCodeUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -22,7 +23,7 @@ namespace requiem {
 namespace {
 
 constexpr int kVisibleItemCount = 5;
-constexpr float kWidth = 289.5f;
+constexpr float kWidth = 290.0f;
 constexpr float kHeight = 120.0f;
 constexpr float kItemGapHeight = 25.0f;
 
@@ -53,7 +54,7 @@ SkillListView::SkillListView(PauseMenu* pauseMenu)
     bool hasDefinedHotkey = keybindable && static_cast<bool>(keybindable->getHotkey());
 
     if (hasDefinedHotkey) {
-      const string& hotkey = keycode_util::keyCodeToString(keybindable->getHotkey());
+      const string hotkey = HotkeyManager::getKeyName(keybindable->getHotkey());
       label->setString(string{label->getString()} + " [" + hotkey + "]");
     }
   };
@@ -61,6 +62,7 @@ SkillListView::SkillListView(PauseMenu* pauseMenu)
   _descLabel->getFontAtlas()->setAliasTexParameters();
   _descLabel->setAnchorPoint({0, 1});
   _descLabel->setPosition({kDescLabelX, kDescLabelY});
+  _descLabel->setWidth(kWidth - kDescLabelX * 2);
   _descLabel->enableWrap(true);
   _layout->addChild(_descLabel);
 }
@@ -73,13 +75,12 @@ void SkillListView::confirm() {
 
   PauseMenuDialog* dialog = _pauseMenu->getDialog();
   dialog->reset();
-  dialog->setMessage("What would you like to do with " + skill->getName() + "?");
+  dialog->setMessage("What would you like to do?");
 
   auto hotkeyMgr = SceneManager::the().getCurrentScene<GameScene>()->getHotkeyManager();
   dialog->setOption(0, true, "Assign", [=]() {
     dialog->reset();
-    dialog->setMessage("Press a key to assign to...");
-    dialog->setOption(2, true, "Cancel");
+    dialog->setMessage("Press one of the keys below.");
     dialog->show();
     hotkeyMgr->promptHotkey(skill->shared_from_this(), dialog);
   });
@@ -87,7 +88,7 @@ void SkillListView::confirm() {
   if (static_cast<bool>(skill->getHotkey())) {
     dialog->setOption(1, true, "Clear", [=]() {
       hotkeyMgr->clearHotkeyAction(skill->getHotkey());
-      //showSkills();
+      _pauseMenu->update();
     });
   }
 
@@ -97,32 +98,24 @@ void SkillListView::confirm() {
 
 void SkillListView::selectUp() {
   ListView<Skill*>::selectUp();
-
-  if (_objects.empty()) {
-    return;
-  }
-
-  Skill* selectedSkill = getSelectedObject();
-  _descLabel->setString((selectedSkill) ? selectedSkill->getDesc() : "");
+  updateDesc();
 }
 
 void SkillListView::selectDown() {
   ListView<Skill*>::selectDown();
+  updateDesc();
+}
 
-  if (_objects.empty()) {
-    return;
-  }
-
-  Skill* selectedSkill = getSelectedObject();
-  _descLabel->setString((selectedSkill) ? selectedSkill->getDesc() : "");
+void SkillListView::updateDesc() {
+  const Skill* skill = getSelectedObject();
+  _descLabel->setString(skill ? skill->getDesc() : "Nothing here yet.");
+  _descLabel->setTextColor(skill ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 void SkillListView::showSkillsByType(Skill::Type skillType) {
   // Show player skills in SkillListView.
   setObjects(_pauseMenu->getPlayer()->getSkillBook()[skillType]);
-
-  // Update description label.
-  _descLabel->setString((_objects.size() > 0) ? _objects[_current]->getDesc() : "");
+  updateDesc();
 }
 
 }  // namespace requiem

@@ -4,6 +4,7 @@
 #define REQUIEM_UI_DIALOGUE_DIALOGUE_MENU_H_
 
 #include <memory>
+#include <string>
 
 #include <axmol.h>
 #include <2d/Label.h>
@@ -22,8 +23,15 @@ class DialogueMenu final : public Controllable {
 
   virtual void handleInput() override; // Controllable
 
+  // Shown above the options. May be empty.
+  void setTitle(const std::string& title);
+
   // Make room for the current options. Call this after changing them.
   void updatePosition();
+
+  // Show the control hints of this menu while it's open. Call this on every frame: a window opened
+  // by an option may lie on top of this menu, and it may outlive it.
+  void updateControlHints();
 
   ax::Layer* getLayer() const { return _layer; }
   DialogueListView* getDialogueListView() const { return _dialogueListView.get(); }
@@ -32,6 +40,7 @@ class DialogueMenu final : public Controllable {
   ax::Layer* _layer{};
 
   ax::ui::ImageView* _background{};
+  ax::Label* _title{};
   std::unique_ptr<DialogueListView> _dialogueListView;
 };
 

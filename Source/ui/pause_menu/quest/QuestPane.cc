@@ -4,6 +4,7 @@
 
 #include "Assets.h"
 #include "input/InputManager.h"
+#include "util/AxUtil.h"
 #include "util/Logger.h"
 
 using namespace std;
@@ -15,9 +16,10 @@ namespace requiem {
 QuestPane::QuestPane(PauseMenu* pauseMenu)
     : AbstractPane{pauseMenu},
       _background{ui::ImageView::create(string{kInventoryBg})},
-      _tabView{std::make_unique<TabView>(kTabRegular, kTabHighlighted)},
+      _tabView{std::make_unique<TabView>()},
       _questListView{std::make_unique<QuestListView>(pauseMenu)} {
   _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
 
   _layout->setLayoutType(ui::Layout::Type::ABSOLUTE);
   _layout->setAnchorPoint({0, 1});  // Make top-left (0, 0)

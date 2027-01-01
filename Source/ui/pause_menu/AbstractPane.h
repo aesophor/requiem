@@ -6,6 +6,8 @@
 #include <axmol.h>
 #include <ui/UILayout.h>
 
+#include "ui/hud/ControlHints.h"
+
 namespace requiem {
 
 // Forward declaration of PauseMenu class.
@@ -19,6 +21,13 @@ class AbstractPane {
 
   virtual void update() = 0;
   virtual void handleInput() = 0;
+
+  // The keys which can be used right now.
+  virtual ControlHints::Profile getControlHintsProfile() const { return ControlHints::Profile::PAUSE_MENU; }
+  // Called when another page is shown or the menu is closed. Don't leave anything half-done.
+  virtual void onLeave() {}
+  // Called when ESC is pressed. Returns false if there's nothing to cancel, so the menu should be closed.
+  virtual bool cancel() { return false; }
 
   bool isVisible() const;
   void setVisible(bool visible) const;

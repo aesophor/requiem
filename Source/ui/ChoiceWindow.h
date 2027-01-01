@@ -46,7 +46,6 @@ class ChoiceWindow final : public Window {
 
   const std::vector<Choice> _choices;
   std::unique_ptr<ChoiceListView> _choiceListView;
-  bool _wereControlHintsVisible{};
 };
 
 }  // namespace requiem

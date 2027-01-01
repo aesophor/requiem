@@ -18,6 +18,12 @@ using namespace std;
 namespace requiem {
 
 shared_ptr<Skill> Skill::create(const fs::path& jsonFilePath, Character* user) {
+  const rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
+  if (!json.IsObject() || !json.HasMember("skillType")) {
+    VGLOG(LOG_ERR, "No such skill: [%s].", jsonFilePath.c_str());
+    return nullptr;
+  }
+
   if (jsonFilePath.native().find("bat_form") != jsonFilePath.native().npos) {
     return make_shared<BatForm>(jsonFilePath, user);
   } else if (jsonFilePath.native().find("beast_form") != jsonFilePath.native().npos) {

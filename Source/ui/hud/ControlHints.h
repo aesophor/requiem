@@ -21,20 +21,27 @@ namespace requiem {
 // ControlHints contains a fixed number of "profiles"
 // for the game to switch between.
 //
-// Each profile may contains up to 3 ControlHints::Hint,
+// Each profile may contains up to 4 ControlHints::Hint,
 // where a ControlHints::Hint consists of an icon and a label.
 
 class ControlHints final {
  public:
    enum Profile {
-    PAUSE_MENU_INVENTORY,
-    PAUSE_MENU_EQUIPMENT,
-    PAUSE_MENU_SKILLS,
-    PAUSE_MENU_QUESTS,
-    PAUSE_MENU_VILLAGERS,
-    PAUSE_MENU_OPTIONS,
+    PAUSE_MENU,
+    PAUSE_MENU_CONFIRM,
+    PAUSE_MENU_TABS,
+    PAUSE_MENU_TABS_CONFIRM,
+    PAUSE_MENU_CHOOSE,
+    PAUSE_MENU_DIALOG,
+    PAUSE_MENU_DIALOG_MESSAGE,
+    PAUSE_MENU_DIALOG_PROMPT,
     TRADE,
+    TRADE_EMPTY,
+    CONFIRM_OR_CANCEL,
+    CHOICE,
+    DIALOGUE_MENU,
     GIFT,
+    GIFT_EMPTY,
     COOKING,
     DECORATE_SELECT,
     DECORATE_SELECT_FIXED,
@@ -68,7 +75,7 @@ class ControlHints final {
    public:
     Hint(const std::vector<ax::EventKeyboard::KeyCode>& keyCodes,
          const std::string& text,
-         const ax::Color4B& textColor);
+         const ax::Color4B& textColor=colorscheme::kWhite);
 
     ax::Size getContentSize() const;
     inline ax::ui::Layout* getLayout() const { return _layout; }

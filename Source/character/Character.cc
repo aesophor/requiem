@@ -1324,29 +1324,7 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
   cancelAttack();
 
   if (_characterProfile.health <= 0) {
-    _characterProfile.health = 0;
-
-    if (source) {
-      source->setLockedOnTarget(nullptr);
-      source->getInRangeTargets().erase(this);
-      for (const auto& sourceAlly : source->getAllies()) {
-        sourceAlly->getInRangeTargets().erase(this);
-        if (sourceAlly->getLockedOnTarget() == this) {
-          sourceAlly->setLockedOnTarget(nullptr);
-        }
-      }
-
-      for (const auto ally : getAllies()) {
-        if (ally->isKilled() || ally->isSetToKill() || !ally->getBody()) {
-          continue;
-        }
-        source->setLockedOnTarget(ally);
-      }
-    }
-
-    DynamicActor::setCategoryBits(_fixtures[FixtureType::BODY], category_bits::kDestroyed);
-
-    onSetToKill();
+    die(source);
 
     // TODO: play killed sound.
   } else {
@@ -1365,6 +1343,32 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
   }
 
   return true;
+}
+
+void Character::die(Character* source) {
+  _characterProfile.health = 0;
+
+  if (source) {
+    source->setLockedOnTarget(nullptr);
+    source->getInRangeTargets().erase(this);
+    for (const auto& sourceAlly : source->getAllies()) {
+      sourceAlly->getInRangeTargets().erase(this);
+      if (sourceAlly->getLockedOnTarget() == this) {
+        sourceAlly->setLockedOnTarget(nullptr);
+      }
+    }
+
+    for (const auto ally : getAllies()) {
+      if (ally->isKilled() || ally->isSetToKill() || !ally->getBody()) {
+        continue;
+      }
+      source->setLockedOnTarget(ally);
+    }
+  }
+
+  DynamicActor::setCategoryBits(_fixtures[FixtureType::BODY], category_bits::kDestroyed);
+
+  onSetToKill();
 }
 
 bool Character::receiveDamage(Character* source, int damage) {
@@ -1494,7 +1498,7 @@ void Character::equip(Equipment* equipment, bool audio) {
     unequip(type);
   }
   _equipmentSlots[type] = equipment;
-  removeItem(equipment, 1);
+  Character::removeItem(equipment, 1);  // it's only moved, so Player::removeItem() shouldn't announce it
 
   if (audio) {
     Audio::the().playSfx(kSfxEquipUnequipItem);
@@ -1518,7 +1522,7 @@ void Character::unequip(Equipment::Type equipmentType, bool audio) {
     return;
   }
 
-  addItem(it->second, 1);
+  Character::addItem(it->second, 1);  // see equip()
 
   if (audio) {
     Audio::the().playSfx(kSfxEquipUnequipItem);

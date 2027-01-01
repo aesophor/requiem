@@ -5,6 +5,7 @@
 #include <cassert>
 
 #include "character/Player.h"
+#include "ui/Colorscheme.h"
 #include "ui/pause_menu/PauseMenu.h"
 #include "ui/pause_menu/PauseMenuDialog.h"
 
@@ -17,7 +18,7 @@ namespace requiem {
 namespace {
 
 constexpr int kVisibleItemCount = 5;
-constexpr float kWidth = 289.5f;
+constexpr float kWidth = 290.0f;
 constexpr float kHeight = 120.0f;
 constexpr float kItemGapHeight = 25.0f;
 
@@ -32,11 +33,13 @@ QuestListView::QuestListView(PauseMenu* pauseMenu)
       _descLabel{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)} {
   // _setObjectCallback is called at the end of ListView<T>::ListViewItem::setObject()
   // see ui/ListView.h
-  _setObjectCallback = [](ListViewItem* listViewItem, Quest* quest) {
+  _setObjectCallback = [this](ListViewItem* listViewItem, Quest* quest) {
     assert(quest != nullptr);
 
     Label* label = listViewItem->getLabel();
-    label->setString(quest->getQuestProfile().title);
+    const bool isMarkedAsDone = _isShowingAllQuests && quest->isCompleted();
+    label->setString(quest->getQuestProfile().title + (isMarkedAsDone ? " (done)" : ""));
+    label->setTextColor(isMarkedAsDone ? colorscheme::kGrey : colorscheme::kWhite);
   };
 
   _descLabel->getFontAtlas()->setAliasTexParameters();
@@ -80,51 +83,36 @@ void QuestListView::confirm() {
 
 void QuestListView::selectUp() {
   ListView<Quest*>::selectUp();
-
-  if (_objects.empty()) {
-    return;
-  }
-
-  Quest* selectedQuest = getSelectedObject();
-  _descLabel->setString((selectedQuest) ? generateDesc(selectedQuest) : "");
+  updateDesc();
 }
 
 void QuestListView::selectDown() {
   ListView<Quest*>::selectDown();
+  updateDesc();
+}
 
-  if (_objects.empty()) {
-    return;
-  }
-
-  Quest* selectedQuest = getSelectedObject();
-  _descLabel->setString((selectedQuest) ? generateDesc(selectedQuest) : "");
+void QuestListView::updateDesc() {
+  const Quest* quest = getSelectedObject();
+  _descLabel->setString(quest ? generateDesc(quest) : "Nothing here yet.");
+  _descLabel->setTextColor(quest ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 void QuestListView::showAllQuests() {
-  // Show player skills in QuestListView.
-  Player* player = _pauseMenu->getPlayer();
-  setObjects(player->getQuestBook().getAllQuests());
-
-  // Update description label.
-  _descLabel->setString((!_objects.empty()) ? generateDesc(_objects[_current]) : "");
+  _isShowingAllQuests = true;
+  setObjects(_pauseMenu->getPlayer()->getQuestBook().getAllQuests());
+  updateDesc();
 }
 
 void QuestListView::showInProgressQuests() {
-  // Show player skills in QuestListView.
-  Player* player = _pauseMenu->getPlayer();
-  setObjects(player->getQuestBook().getInProgressQuests());
-
-  // Update description label.
-  _descLabel->setString((!_objects.empty())? generateDesc(_objects[_current]) : "");
+  _isShowingAllQuests = false;
+  setObjects(_pauseMenu->getPlayer()->getQuestBook().getInProgressQuests());
+  updateDesc();
 }
 
 void QuestListView::showCompletedQuests() {
-  // Show player skills in QuestListView.
-  Player* player = _pauseMenu->getPlayer();
-  setObjects(player->getQuestBook().getCompletedQuests());
-
-  // Update description label.
-  _descLabel->setString((!_objects.empty())? generateDesc(_objects[_current]) : "");
+  _isShowingAllQuests = false;
+  setObjects(_pauseMenu->getPlayer()->getQuestBook().getCompletedQuests());
+  updateDesc();
 }
 
 string QuestListView::generateDesc(const Quest* q) {

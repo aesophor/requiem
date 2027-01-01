@@ -16,6 +16,7 @@ namespace requiem {
 
 class TabView {
  public:
+  TabView();
   TabView(const std::string& regularBg, const std::string& highlightedBg);
   virtual ~TabView() = default;
 

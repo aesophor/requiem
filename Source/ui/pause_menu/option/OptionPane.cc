@@ -4,28 +4,36 @@
 
 #include <vector>
 
+#include "Assets.h"
 #include "gameplay/GameState.h"
 #include "input/InputManager.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "util/AxUtil.h"
 
 using namespace std;
+using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
 
 namespace {
 
-constexpr int kMaxOptionCount = 4;
+constexpr int kMaxOptionCount = 3;
 
 }  // namespace
 
 OptionPane::OptionPane(PauseMenu* pauseMenu)
     : AbstractPane{pauseMenu},
+      _background{ui::ImageView::create(string{kInventoryBg})},
       _options{kMaxOptionCount},
       _optionListView{std::make_unique<OptionListView>(pauseMenu)} {
   _layout->setLayoutType(ui::Layout::Type::ABSOLUTE);
   _layout->setAnchorPoint({0, 1}); // Make top-left (0, 0)
+
+  _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
+  _layout->addChild(_background);
 
   // Place item list view.
   _optionListView->getLayout()->setPosition({5, -5});
@@ -33,16 +41,15 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
 
   // Define available Options.
   _options = {{
-    {"Save Game", []() { GameState(GameState::kQuickSaveFilePath).save(); }},
-    {"Load Game", [pauseMenu]() {
+    {"Save Game", "This replaces your last save.", []() { GameState(GameState::kQuickSaveFilePath).save(); }},
+    {"Load Game", "Go back to your last save.", [pauseMenu]() {
       if (GameState(GameState::kQuickSaveFilePath).load()) {
-        pauseMenu->setVisible(false);
+        pauseMenu->close();
       } else {
         pauseMenu->getDialog()->showMessage("There is no saved game.");
       }
     }},
-    {"Options",   []() {}},
-    {"Quit",      []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},
+    {"Quit", "Go back to the main menu. Save your game first.", []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},
   }};
 
   vector<Option*> options;
@@ -50,6 +57,7 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
     options.push_back(&o);
   }
   _optionListView->setObjects(options);
+  _optionListView->selectFirst();
 }
 
 

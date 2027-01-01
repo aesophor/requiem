@@ -573,8 +573,9 @@ void HomeDecor::restore(bool isInitialized, const vector<Piece>& pieces) {
   _pieces.clear();
 
   for (const auto& piece : pieces) {
-    error_code ec;
-    if (!fs::exists(piece.itemJsonFilePath, ec)) {
+    // The save may be damaged, or mention something that no longer exists.
+    const auto item = Item::create(piece.itemJsonFilePath);
+    if (!dynamic_cast<const Furniture*>(item.get())) {
       VGLOG(LOG_ERR, "Failed to put [%s] into the home.", piece.itemJsonFilePath.c_str());
       continue;
     }

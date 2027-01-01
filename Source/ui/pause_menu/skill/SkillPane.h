@@ -21,6 +21,7 @@ class SkillPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override;  // AbstractPane
 
  private:
   ax::ui::ImageView* _background;

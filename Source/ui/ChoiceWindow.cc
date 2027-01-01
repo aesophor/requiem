@@ -8,6 +8,7 @@
 #include "input/InputManager.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -22,6 +23,7 @@ constexpr float kPaddingX = 40.0f;
 constexpr float kChoiceGapHeight = 16.0f;
 constexpr float kTitleHeight = 26.0f;
 constexpr float kMarginBottom = 8.0f;
+constexpr float kTriangleOffsetY = 2.0f;
 const Vec2 kListViewPos{5, 13};
 
 }  // namespace
@@ -55,10 +57,9 @@ void ChoiceWindow::handleInput() {
 void ChoiceWindow::setVisible(bool visible) {
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
   if (!isVisible() && visible) {
-    _wereControlHintsVisible = controlHints->isVisible();
-    controlHints->setVisible(false);
+    controlHints->pushProfile(ControlHints::Profile::CHOICE);
   } else if (isVisible() && !visible) {
-    controlHints->setVisible(_wereControlHintsVisible);
+    controlHints->popProfile();
   }
 
   Window::setVisible(visible);
@@ -80,10 +81,16 @@ ChoiceWindow::ChoiceListView::ChoiceListView(const vector<Choice>& choices)
     : ListView<const Choice*>{static_cast<int>(choices.size()), /*width=*/0, /*height=*/0, kChoiceGapHeight} {
   _setSelectedCallback = [](ListViewItem* listViewItem, bool selected) {
     listViewItem->getIcon()->loadTexture(selected ? kDialogueTriangle.native() : kEmptyImage.native());
+    ax_util::setAliasTexParameters(listViewItem->getIcon());
   };
   _setObjectCallback = [](ListViewItem* listViewItem, const Choice* choice) {
     listViewItem->getLabel()->setString(choice->text);
   };
+
+  // The triangle is placed slightly too high for the text next to it.
+  for (const auto& listViewItem : _listViewItems) {
+    listViewItem->getIcon()->setPositionY(listViewItem->getIcon()->getPositionY() - kTriangleOffsetY);
+  }
 
   vector<const Choice*> objects;
   for (const auto& choice : choices) {

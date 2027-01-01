@@ -3,6 +3,7 @@
 #ifndef REQUIEM_UI_LIST_VIEW_H_
 #define REQUIEM_UI_LIST_VIEW_H_
 
+#include <cmath>
 #include <set>
 #include <deque>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "Assets.h"
 #include "Constants.h"
 #include "ui/TableLayout.h"
+#include "util/AxUtil.h"
 #include "util/ds/SetVector.h"
 
 namespace requiem {
@@ -41,6 +43,7 @@ class ListView {
   virtual void selectDown();
   virtual void scrollUp();
   virtual void scrollDown();
+  void selectFirst();
 
   void showFrom(int index);  // show n ListViewItems starting from the specified index.
 
@@ -126,6 +129,7 @@ ListView<T>::ListView(int visibleItemCount, float width, float height, float ite
   _scrollBar->setPosition({width, 0});
   _scrollBar->setAnchorPoint({0, 1});
   _scrollBar->setScaleY(height);
+  ax_util::setAliasTexParameters(_scrollBar);
   _layout->addChild(_scrollBar);
 
   for (int i = 0; i < visibleItemCount; i++) {
@@ -168,6 +172,16 @@ void ListView<T>::selectDown() {
 }
 
 template <typename T>
+void ListView<T>::selectFirst() {
+  _current = 0;
+  _firstVisibleIndex = 0;
+  showFrom(_firstVisibleIndex);
+  if (!_objects.empty()) {
+    _listViewItems.front()->setSelected(true);
+  }
+}
+
+template <typename T>
 void ListView<T>::scrollUp() {
   if ((int) _objects.size() <= _visibleItemCount || _firstVisibleIndex == 0) {
     return;
@@ -204,8 +218,8 @@ void ListView<T>::showFrom(int index) {
     if (_objects.size() <= _visibleItemCount) {
       _scrollBar->setVisible(false);
     } else {
-      _scrollBar->setScaleY(((float) _visibleItemCount / _objects.size()) * _height);
-      _scrollBar->setPositionY(((float) -index / _objects.size()) * _height);
+      _scrollBar->setScaleY(std::round(((float) _visibleItemCount / _objects.size()) * _height));
+      _scrollBar->setPositionY(std::round(((float) -index / _objects.size()) * _height));
       _scrollBar->setVisible(true);
     }
   }
@@ -287,6 +301,8 @@ ListView<T>::ListViewItem::ListViewItem(ListView<T>* parent, float x, float y)
       _icon{ax::ui::ImageView::create(std::string{assets::kEmptyImage})},
       _label{ax::Label::createWithTTF("---", parent->_font, parent->_fontSize)} {
   _icon->setScale((float) _kListViewIconSize / kIconSize);
+  ax_util::setAliasTexParameters(_background);
+  ax_util::setAliasTexParameters(_icon);
 
   _background->setAnchorPoint({0, 1});
   _layout->setPosition({x, y});
@@ -305,6 +321,7 @@ ListView<T>::ListViewItem::ListViewItem(ListView<T>* parent, float x, float y)
 template <typename T>
 void ListView<T>::ListViewItem::setSelected(bool selected) {
   _background->loadTexture((selected) ? _parent->_highlightedBg : _parent->_regularBg);
+  ax_util::setAliasTexParameters(_background);
 
   if (_parent->_setSelectedCallback) {
     _parent->_setSelectedCallback(this, selected);

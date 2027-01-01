@@ -26,6 +26,9 @@ class EquipmentPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override {  // AbstractPane
+    return ControlHints::Profile::PAUSE_MENU_CONFIRM;
+  }
 
   void selectUp();
   void selectDown();
@@ -60,6 +63,7 @@ class EquipmentPane final : public AbstractPane {
     Equipment* _equipment{};
   };
 
+  ax::ui::ImageView* _background;
   std::vector<std::unique_ptr<EquipmentItem>> _equipmentItems;
   int _current{};
 };

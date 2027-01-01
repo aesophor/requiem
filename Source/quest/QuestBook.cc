@@ -11,6 +11,7 @@
 #include "scene/SceneManager.h"
 #include "ui/console/Console.h"
 #include "util/ds/Algorithm.h"
+#include "util/JsonUtil.h"
 #include "util/StringUtil.h"
 #include "util/Logger.h"
 
@@ -79,6 +80,13 @@ void QuestBook::reset() {
       continue;
     }
     const fs::path path = fs::path{line}.lexically_normal();
+
+    // Every save is loaded through here, so one missing quest must not take the others with it.
+    const rapidjson::Document json = json_util::loadFromFile(path);
+    if (!json.IsObject() || !json.HasMember("title") || !json.HasMember("desc") || !json.HasMember("stages")) {
+      VGLOG(LOG_ERR, "No such quest: [%s], skipped.", path.c_str());
+      continue;
+    }
     _questMapper[path] = std::make_unique<Quest>(path);
   }
 }

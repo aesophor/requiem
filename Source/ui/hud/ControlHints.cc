@@ -4,15 +4,17 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 
 #include "Assets.h"
+#include "ui/TextShadow.h"
 #include "util/AxUtil.h"
 #include "util/KeyCodeUtil.h"
 #include "util/Logger.h"
 
 #define CONTROL_HINTS_Y 30
 #define CONTROL_HINTS_RIGHT_PADDING_X 64
-#define CONTROL_HINTS_MAX_ITEMS 3
+#define CONTROL_HINTS_MAX_ITEMS 4
 
 using namespace std;
 using namespace requiem::assets;
@@ -20,154 +22,161 @@ USING_NS_AX;
 
 namespace requiem {
 
+namespace {
+
+const vector<EventKeyboard::KeyCode> kPageKeys{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E};
+const vector<EventKeyboard::KeyCode> kLeftRightKeys{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW};
+const vector<EventKeyboard::KeyCode> kUpDownKeys{EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW};
+const vector<EventKeyboard::KeyCode> kActKeys{EventKeyboard::KeyCode::KEY_ENTER};
+const vector<EventKeyboard::KeyCode> kLeaveKeys{EventKeyboard::KeyCode::KEY_ESCAPE};
+
+// What the GAME profile shows from left to right. Anything else comes first.
+constexpr array<EventKeyboard::KeyCode, 4> kGameKeysOrder{
+  EventKeyboard::KeyCode::KEY_CAPITAL_E,
+  EventKeyboard::KeyCode::KEY_CAPITAL_F,
+  EventKeyboard::KeyCode::KEY_CAPITAL_B,
+  EventKeyboard::KeyCode::KEY_CAPITAL_Z,
+};
+
+int getGameKeysRank(const vector<EventKeyboard::KeyCode>& keyCodes) {
+  const auto it = std::find(kGameKeysOrder.begin(), kGameKeysOrder.end(), keyCodes.front());
+  return it != kGameKeysOrder.end() ? static_cast<int>(it - kGameKeysOrder.begin()) : -1;
+}
+
+// The dialog of the pause menu takes the usual place of the control hints.
+constexpr float kBelowDialogOffsetY = -13.0f;
+
+bool isBelowDialog(const ControlHints::Profile profile) {
+  return profile == ControlHints::Profile::PAUSE_MENU_DIALOG ||
+         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE ||
+         profile == ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT;
+}
+
+}  // namespace
+
 ControlHints::ControlHints()
     : _layer{Layer::create()},
       _currentProfileStack{{ControlHints::Profile::GAME}} {
   _layer->setPositionY(CONTROL_HINTS_Y);
 
-  // Install Control Hints presets.
-  // FIXME: maybe refactor this shit...
-  _profiles[ControlHints::Profile::PAUSE_MENU_INVENTORY] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "<Tab>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Confirm", colorscheme::kWhite},
+  // Install Control Hints presets. Their order is: the keys to move with, the key to act, the key to leave.
+  _profiles[ControlHints::Profile::PAUSE_MENU] = {
+    {kPageKeys, "Page"},
+    {kLeaveKeys, "Close"},
   };
 
-  _profiles[ControlHints::Profile::PAUSE_MENU_EQUIPMENT] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Confirm", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_CONFIRM] = {
+    {kPageKeys, "Page"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Close"},
   };
 
-  _profiles[ControlHints::Profile::PAUSE_MENU_SKILLS] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "<Tab>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Confirm", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_TABS] = {
+    {kPageKeys, "Page"},
+    {kLeftRightKeys, "Tab"},
+    {kLeaveKeys, "Close"},
   };
 
-  _profiles[ControlHints::Profile::PAUSE_MENU_QUESTS] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "<Tab>", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Confirm", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_TABS_CONFIRM] = {
+    {kPageKeys, "Page"},
+    {kLeftRightKeys, "Tab"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Close"},
   };
 
-  _profiles[ControlHints::Profile::PAUSE_MENU_VILLAGERS] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_CHOOSE] = {
+    {kUpDownKeys, "Select"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Cancel"},
   };
 
-  _profiles[ControlHints::Profile::PAUSE_MENU_OPTIONS] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-     "<Page>", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_DIALOG] = {
+    {kLeftRightKeys, "Select"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Cancel"},
+  };
 
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Confirm", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE] = {
+    {kActKeys, "Confirm"},
+  };
+
+  _profiles[ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT] = {
+    {{EventKeyboard::KeyCode::KEY_LEFT_SHIFT, EventKeyboard::KeyCode::KEY_LEFT_CTRL, EventKeyboard::KeyCode::KEY_CAPITAL_X, EventKeyboard::KeyCode::KEY_CAPITAL_C, EventKeyboard::KeyCode::KEY_CAPITAL_V},
+     "Assign"},
+    {kLeaveKeys, "Cancel"},
   };
 
   _profiles[ControlHints::Profile::TRADE] = {
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
-      "<Switch>", colorscheme::kWhite},
+    {kPageKeys, "Switch"},
+    {kLeftRightKeys, "Tab"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Close"},
+  };
 
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "<Tab>", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::TRADE_EMPTY] = {
+    {kPageKeys, "Switch"},
+    {kLeftRightKeys, "Tab"},
+    {kLeaveKeys, "Close"},
+  };
 
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-      "Confirm", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::CONFIRM_OR_CANCEL] = {
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Cancel"},
+  };
 
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Close", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::CHOICE] = {
+    {kUpDownKeys, "Select"},
+    {kActKeys, "Confirm"},
+    {kLeaveKeys, "Cancel"},
+  };
+
+  _profiles[ControlHints::Profile::DIALOGUE_MENU] = {
+    {kUpDownKeys, "Select"},
+    {kActKeys, "Confirm"},
   };
 
   _profiles[ControlHints::Profile::GIFT] = {
-    {{EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
-     "Select", colorscheme::kWhite},
+    {kUpDownKeys, "Select"},
+    {kActKeys, "Give"},
+    {kLeaveKeys, "Cancel"},
+  };
 
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Give", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Back", colorscheme::kWhite},
+  _profiles[ControlHints::Profile::GIFT_EMPTY] = {
+    {kLeaveKeys, "Cancel"},
   };
 
   _profiles[ControlHints::Profile::COOKING] = {
-    {{EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
-     "Select", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Cook", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Close", colorscheme::kWhite},
+    {kUpDownKeys, "Select"},
+    {kActKeys, "Cook"},
+    {kLeaveKeys, "Close"},
   };
 
   _profiles[ControlHints::Profile::DECORATE_SELECT] = {
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "Select", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Move", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_X},
-     "Put away", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Done", colorscheme::kWhite},
+    {kLeftRightKeys, "Select"},
+    {kActKeys, "Move"},
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_X}, "Put away"},
+    {kLeaveKeys, "Close"},
   };
 
   _profiles[ControlHints::Profile::DECORATE_SELECT_FIXED] = {
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "Select", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Move", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Done", colorscheme::kWhite},
+    {kLeftRightKeys, "Select"},
+    {kActKeys, "Move"},
+    {kLeaveKeys, "Close"},
   };
 
   _profiles[ControlHints::Profile::DECORATE_HOLD_FLOOR] = {
-    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
-     "Move", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_F},
-     "Flip", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Place", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Cancel", colorscheme::kWhite},
+    {kLeftRightKeys, "Move"},
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_F}, "Flip"},
+    {kActKeys, "Place"},
+    {kLeaveKeys, "Cancel"},
   };
 
   _profiles[ControlHints::Profile::DECORATE_HOLD_WALL] = {
     {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW, EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
-     "Move", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_CAPITAL_F},
-     "Flip", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ENTER},
-     "Place", colorscheme::kWhite},
-
-    {{EventKeyboard::KeyCode::KEY_ESCAPE},
-     "Cancel", colorscheme::kWhite},
+     "Move"},
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_F}, "Flip"},
+    {kActKeys, "Place"},
+    {kLeaveKeys, "Cancel"},
   };
 
   for (auto profile : _profiles) {
@@ -224,9 +233,13 @@ void ControlHints::insert(const vector<EventKeyboard::KeyCode>& keyCodes,
     return;
   }
 
-  hints.push_back({keyCodes, text, textColor});
-  hints.back().getLayout()->setVisible(getCurrentProfile() == ControlHints::Profile::GAME);
-  _layer->addChild(hints.back().getLayout());
+  // Keep them in the same order, no matter which one has come first.
+  const auto it = std::find_if(hints.begin(), hints.end(), [&keyCodes](const ControlHints::Hint& hint) {
+    return getGameKeysRank(hint.getKeyCodes()) > getGameKeysRank(keyCodes);
+  });
+  const auto inserted = hints.insert(it, {keyCodes, text, textColor});
+  inserted->getLayout()->setVisible(getCurrentProfile() == ControlHints::Profile::GAME);
+  _layer->addChild(inserted->getLayout());
   _layer->setCameraMask(_layer->getCameraMask());
 
   normalize();
@@ -263,7 +276,7 @@ void ControlHints::normalize() {
   for (int i = static_cast<int>(hints.size()) - 1; i >= 0; i--) {
     nextX -= hints[i].getContentSize().width;
     nextX -= _kHintGap;
-    hints[i].getLayout()->setPositionX(nextX);
+    hints[i].getLayout()->setPosition({std::round(nextX), isBelowDialog(getCurrentProfile()) ? kBelowDialogOffsetY : 0});
   }
 }
 
@@ -296,6 +309,7 @@ ControlHints::Hint::Hint(const vector<EventKeyboard::KeyCode>& keyCodes,
   assert(!keyCodes.empty());
   _layout->setLayoutType(ui::Layout::Type::HORIZONTAL);
 
+  float nextX = 0;
   for (size_t i = 0; i < keyCodes.size(); i++) {
     // Example: Texture/ui/control_hints/E.png
     std::string iconFileName = keycode_util::keyCodeToString(keyCodes.at(i)) + ".png";
@@ -303,7 +317,8 @@ ControlHints::Hint::Hint(const vector<EventKeyboard::KeyCode>& keyCodes,
 
     _icons[i] = ui::ImageView::create(iconPath.native());
     _icons[i]->setAnchorPoint({0, 1});
-    _icons[i]->setPositionX(i * _icons[i]->getContentSize().width);
+    _icons[i]->setPositionX(nextX);
+    nextX += _icons[i]->getContentSize().width;
     ax_util::setAliasTexParameters(_icons[i]);
     
     _layout->addChild(_icons[i]);
@@ -311,8 +326,8 @@ ControlHints::Hint::Hint(const vector<EventKeyboard::KeyCode>& keyCodes,
 
   _label->setAnchorPoint({0, 1});
   _label->setTextColor(textColor);
-  _label->setPositionX(_icons.size() * _icons.front()->getContentSize().width +
-                       _kIconLabelGap);
+  text_shadow::add(_label);
+  _label->setPositionX(nextX + _kIconLabelGap);
   _label->getFontAtlas()->setAliasTexParameters();
   _layout->addChild(_label);
 }

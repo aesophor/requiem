@@ -204,6 +204,8 @@ class Character : public DynamicActor, public Importable {
   virtual bool inflictDamage(Character* target, int damage, const int numTimesINflictDamage, const float damageInflictionInterval);
   virtual bool receiveDamage(Character* source, int damage);
   virtual bool receiveDamage(int damage);
+  // What happens once the health drops to zero. Also called for those who die without being hit.
+  void die(Character* source);
   virtual void lockOn(Character* target);
 
   virtual bool addItem(std::shared_ptr<Item> item, int amount=1);

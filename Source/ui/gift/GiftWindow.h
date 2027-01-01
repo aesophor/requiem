@@ -9,6 +9,7 @@
 
 #include <axmol.h>
 #include <2d/Label.h>
+#include <ui/UIImageView.h>
 
 #include "item/Item.h"
 #include "ui/ListView.h"
@@ -53,6 +54,7 @@ class GiftWindow final : public Window {
 
   Player* _player;
   Npc* _npc;
+  ax::ui::ImageView* _background;
   std::unique_ptr<GiftListView> _giftListView;
   bool _isGiven{};
   bool _wereControlHintsVisible{};

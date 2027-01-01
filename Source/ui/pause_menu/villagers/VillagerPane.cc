@@ -4,6 +4,7 @@
 
 #include "Assets.h"
 #include "input/InputManager.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -16,6 +17,7 @@ VillagerPane::VillagerPane(PauseMenu* pauseMenu)
       _background{ui::ImageView::create(string{kInventoryBg})},
       _villagerListView{std::make_unique<VillagerListView>()} {
   _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
 
   _layout->setLayoutType(ui::Layout::Type::ABSOLUTE);
   _layout->setAnchorPoint({0, 1});  // Make top-left (0, 0)

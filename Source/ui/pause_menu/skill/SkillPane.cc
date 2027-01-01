@@ -4,6 +4,7 @@
 
 #include "Assets.h"
 #include "input/InputManager.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -14,9 +15,10 @@ namespace requiem {
 SkillPane::SkillPane(PauseMenu* pauseMenu)
     : AbstractPane{pauseMenu},
       _background{ui::ImageView::create(string{kInventoryBg})},
-      _tabView{std::make_unique<TabView>(kTabRegular, kTabHighlighted)},
+      _tabView{std::make_unique<TabView>()},
       _skillListView{std::make_unique<SkillListView>(pauseMenu)} {
   _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
 
   _layout->setLayoutType(ui::Layout::Type::ABSOLUTE);
   _layout->setAnchorPoint({0, 1}); // Make top-left (0, 0)
@@ -39,6 +41,11 @@ SkillPane::SkillPane(PauseMenu* pauseMenu)
 void SkillPane::update() {
   Skill::Type selectedSkillType = static_cast<Skill::Type>(_tabView->getSelectedTab()->getIndex());
   _skillListView->showSkillsByType(selectedSkillType);
+}
+
+ControlHints::Profile SkillPane::getControlHintsProfile() const {
+  return _skillListView->getObjects().empty() ? ControlHints::Profile::PAUSE_MENU_TABS
+                                              : ControlHints::Profile::PAUSE_MENU_TABS_CONFIRM;
 }
 
 void SkillPane::handleInput() {

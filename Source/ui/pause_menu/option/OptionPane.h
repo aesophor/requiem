@@ -6,6 +6,8 @@
 #include <memory>
 #include <vector>
 
+#include <ui/UIImageView.h>
+
 #include "ui/pause_menu/AbstractPane.h"
 #include "ui/pause_menu/option/OptionListView.h"
 
@@ -18,11 +20,15 @@ class OptionPane final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override {  // AbstractPane
+    return ControlHints::Profile::PAUSE_MENU_CONFIRM;
+  }
 
   // Select "Save Game", so that nobody loads a game by accident.
   inline void selectFirst() { _optionListView->selectFirst(); }
 
  private:
+  ax::ui::ImageView* _background;
   std::vector<Option> _options;
   std::unique_ptr<OptionListView> _optionListView;
 };

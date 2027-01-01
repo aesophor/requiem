@@ -800,7 +800,7 @@ void GameMap::Portal::showHintUI() {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   if (_isLocked && !canBeUnlockedBy(gmMgr->getPlayer())) {
     text += " (Locked)";
-    textColor = colorscheme::kRed;
+    textColor = colorscheme::kLightRed;
   }
 
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();

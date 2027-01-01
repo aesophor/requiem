@@ -6,6 +6,7 @@
 #include "character/Player.h"
 #include "ui/Colorscheme.h"
 #include "ui/pause_menu/PauseMenu.h"
+#include "util/AxUtil.h"
 #include "util/StringUtil.h"
 
 using namespace std;
@@ -14,14 +15,26 @@ USING_NS_AX;
 
 namespace requiem {
 
+namespace {
+
+const string kStatsPaneBg = kPauseMenuDir / "stats_bg_13_rows.png";
+
+// The player remembers his name at the end of this quest.
+constexpr char kNameRememberedQuest[] = "Data/quest/main/01_a_near_escape.json";
+constexpr char kUnknownName[] = "???";
+
+}  // namespace
+
 StatsPane::StatsPane(PauseMenu* pauseMenu)
     : AbstractPane{pauseMenu, TableLayout::create()},  // install TableLayout to base class
-      _background{ui::ImageView::create(string{kStatsBg})},
+      _background{ui::ImageView::create(kStatsPaneBg)},
       _name{Label::createWithTTF("Player", string{kRegularFont}, kRegularFontSize)},
       _level{Label::createWithTTF("Level 1", string{kRegularFont}, kRegularFontSize)},
       _health{Label::createWithTTF("100 / 100", string{kRegularFont}, kRegularFontSize)},
       _magicka{Label::createWithTTF("100 / 100", string{kRegularFont}, kRegularFontSize)},
       _stamina{Label::createWithTTF("100 / 100", string{kRegularFont}, kRegularFontSize)},
+      _attack{Label::createWithTTF("10", string{kRegularFont}, kRegularFontSize)},
+      _defense{Label::createWithTTF("0", string{kRegularFont}, kRegularFontSize)},
       _attackRange{Label::createWithTTF("5", string{kRegularFont}, kRegularFontSize)},
       _attackSpeed{Label::createWithTTF("10", string{kRegularFont}, kRegularFontSize)},
       _moveSpeed{Label::createWithTTF("100", string{kRegularFont}, kRegularFontSize)},
@@ -35,6 +48,7 @@ StatsPane::StatsPane(PauseMenu* pauseMenu)
   TableLayout* layout = dynamic_cast<TableLayout*>(_layout);
 
   layout->setAnchorPoint({0, 1}); // Make top-left (0, 0)
+  ax_util::setAliasTexParameters(_background);
   layout->addChild(_background);
   layout->setTableWidth(_background->getContentSize().width);
   layout->setRowHeight(_kRowHeight);
@@ -45,13 +59,15 @@ StatsPane::StatsPane(PauseMenu* pauseMenu)
   _level->setTextColor(colorscheme::kRed);
   layout->addChild(_level);
   layout->align(TableLayout::Alignment::RIGHT)->padRight(_kPadRight)->padBottom(15.0f);
-  layout->row(4.0f);
+  layout->row(2.0f);
 
   addEntry("HEALTH", _health);
   addEntry("MAGICKA", _magicka);
   addEntry("STAMINA", _stamina);
   layout->row(_kSectionHeight);
 
+  addEntry("ATTACK", _attack);
+  addEntry("DEFENSE", _defense);
   addEntry("ATTACK RANGE", _attackRange);
   addEntry("ATTACK SPEED", _attackSpeed);
   addEntry("MOVE SPEED", _moveSpeed);
@@ -68,11 +84,20 @@ void StatsPane::update() {
   const Player& player = *_pauseMenu->getPlayer();
   Character::Profile& profile = _pauseMenu->getPlayer()->getCharacterProfile();
 
-  _name->setString(profile.name);
+  const auto quest = _pauseMenu->getPlayer()->getQuestBook().getQuest(kNameRememberedQuest);
+  const bool isNameRemembered = !quest.has_value() || (*quest)->isCompleted();
+  _name->setString(isNameRemembered ? profile.name : kUnknownName);
   _level->setString(string_util::format("Level %d", profile.level));
   _health->setString(string_util::format("%d / %d", profile.health, profile.fullHealth));
   _magicka->setString(string_util::format("%d / %d", profile.magicka, profile.fullMagicka));
   _stamina->setString(string_util::format("%d / %d", profile.stamina, profile.fullStamina));
+
+  // Most of the attack comes from the weapon, so only point out what a meal adds.
+  const auto& meal = player.getMeal();
+  const bool isAttackBuffed = meal && (meal->bonus.physicalDamage > 0 || meal->bonus.strength > 0);
+  _attack->setString(string_util::format("%d", player.getMeleeDamage()));
+  _attack->setTextColor(isAttackBuffed ? colorscheme::kGold : colorscheme::kWhite);
+  _defense->setString(string_util::format("%d", player.getDefense()));
 
   _attackRange->setString(string_util::format("%.2f", profile.attackRange));
   _attackSpeed->setString(string_util::format("%.2f", profile.attackTime));

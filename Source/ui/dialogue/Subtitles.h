@@ -31,11 +31,17 @@ class Subtitles : public Controllable {
   inline ax::Layer* getLayer() const { return _layer; }
   inline bool isOngoing() const { return _isOngoing; }
   inline bool isTransitioning() const { return _isTransitioning; }
+  // The one who has spoken most recently, e.g. "Joanna" or "???". Empty if nobody has.
+  inline const std::string& getSpeaker() const { return _speaker; }
   inline const std::string& getCurrentText() const { return _currentSubtitle.text; }
 
   static constexpr auto kLetterboxTransitionDuration{1.0f};
 
  private:
+  void showNextSubtitleIcon();
+  // The HUD and the control hints make room for subtitles, and the HUD also does so for windows.
+  void updateVisibility();
+
   struct Subtitle {
     explicit Subtitle(const std::string& text) : text(text) {}
     std::string text;
@@ -49,6 +55,7 @@ class Subtitles : public Controllable {
 
   std::queue<Subtitles::Subtitle> _subtitleQueue;
   Subtitles::Subtitle _currentSubtitle{""};
+  std::string _speaker;
   bool _isOngoing{};
   bool _isTransitioning{};
   float _timer{};

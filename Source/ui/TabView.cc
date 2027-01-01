@@ -3,12 +3,22 @@
 #include "TabView.h"
 
 #include "Assets.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+const string kWideTabRegular = kPauseMenuDir / "tab_regular_wide.png";
+const string kWideTabHighlighted = kPauseMenuDir / "tab_highlighted_wide.png";
+
+}  // namespace
+
+TabView::TabView() : TabView{kWideTabRegular, kWideTabHighlighted} {}
 
 TabView::TabView(const string& regularBg, const string& highlightedBg)
     : _layout{ui::Layout::create()},
@@ -61,11 +71,13 @@ TabView::Tab::Tab(TabView* parent, const string& text)
       _label(Label::createWithTTF(text, string{kRegularFont}, kRegularFontSize)),
       _isSelected(),
       _index(static_cast<int>(parent->_tabs.size())) {
+  ax_util::setAliasTexParameters(_background);
   _label->getFontAtlas()->setAliasTexParameters();
 }
 
 void TabView::Tab::setIsSelected(bool isSelected) {
   _background->loadTexture((isSelected) ? _parent->_highlightedBg : _parent->_regularBg);
+  ax_util::setAliasTexParameters(_background);
   _isSelected = isSelected;
 }
 

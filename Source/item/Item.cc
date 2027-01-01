@@ -40,6 +40,12 @@ constexpr float kFloatingDisplacementFactor = 3.0f;
 }  // namespace
 
 unique_ptr<Item> Item::create(const fs::path& jsonFilePath) {
+  const rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
+  if (!json.IsObject() || !json.HasMember("itemType")) {
+    VGLOG(LOG_ERR, "No such item: [%s].", jsonFilePath.c_str());
+    return nullptr;
+  }
+
   if (jsonFilePath.native().find("furniture") != jsonFilePath.native().npos) {
     return std::make_unique<Furniture>(jsonFilePath);
   } else if (jsonFilePath.native().find("equipment") != jsonFilePath.native().npos) {

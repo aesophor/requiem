@@ -12,7 +12,11 @@ namespace requiem {
 
 class PauseMenu;
 
-using Option = std::pair<std::string, std::function<void ()>>;
+struct Option final {
+  std::string name;
+  std::string desc;
+  std::function<void ()> handler;
+};
 
 class OptionListView final : public ListView<Option*> {
  public:
@@ -20,10 +24,15 @@ class OptionListView final : public ListView<Option*> {
   virtual ~OptionListView() = default;
 
   virtual void confirm() override; // ListView<Option>
+  virtual void selectUp() override;  // ListView<Option>
+  virtual void selectDown() override;  // ListView<Option>
   void selectFirst();
 
  private:
+  void updateDesc();
+
   PauseMenu* _pauseMenu;
+  ax::Label* _descLabel;
 };
 
 }  // namespace requiem

@@ -3,6 +3,7 @@
 #include "Player.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Assets.h"
@@ -17,6 +18,7 @@
 #include "skill/MagicalMissile.h"
 #include "quest/KillTargetObjective.h"
 #include "quest/InteractWithTargetObjective.h"
+#include "ui/Colorscheme.h"
 #include "util/AxUtil.h"
 #include "util/CameraUtil.h"
 #include "util/StringUtil.h"
@@ -35,6 +37,19 @@ constexpr auto kPlayerBodyMaskBits = kFeet | kEnemy | kMeleeWeapon | kProjectile
 constexpr auto kPlayerFeetMaskBits = kGround | kPlatform | kWall | kItem | kNpc | kPortal | kInteractable;
 constexpr auto kPlayerWeaponMaskBits = kEnemy;
 
+constexpr char kGameOverText[] = "You died.";
+
+// e.g. "Peach", "Peach x3" or "15 gold".
+string getItemText(const Item& item, const int amount) {
+  return item.isGold() ? string_util::format("%d gold", amount)
+                       : Notifications::toItemText(item.getName(), amount);
+}
+
+bool isDrink(const Consumable& consumable) {
+  const string id = fs::path{consumable.getItemProfile().jsonFilePath}.stem().string();
+  return id == "milk" || id.ends_with("_potion");
+}
+
 }  // namespace
 
 Player::Player(const fs::path& jsonFilePath)
@@ -42,6 +57,18 @@ Player::Player(const fs::path& jsonFilePath)
       _playerController{*this} {
   // The player has a party (team) with no other members by default.
   _party = std::make_shared<Party>(this);
+}
+
+template <typename Action>
+void Player::withoutAnnouncingItems(const Action& action) {
+  const bool wasAnnouncing = std::exchange(_isAnnouncingItems, false);
+  action();
+  _isAnnouncingItems = wasAnnouncing;
+}
+
+void Player::update(const float delta) {
+  Character::update(delta);
+  updatePickupHint();
 }
 
 bool Player::showOnMap(float x, float y) {
@@ -74,7 +101,9 @@ void Player::onKilled() {
   Character::onKilled();
   gameMap->onCharacterKilled(this);
   if (isGameOver) {
-    SceneManager::the().getCurrentScene<GameScene>()->setActive(false);
+    auto scene = SceneManager::the().getCurrentScene<GameScene>();
+    scene->getShade()->showText(kGameOverText);
+    scene->setActive(false);
   }
 }
 
@@ -87,7 +116,7 @@ bool Player::inflictDamage(Character* target, int damage) {
 
   if (!wasSetToKill && target->isSetToKill()) {
     auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-    notifications->show(string_util::format("Acquired %d exp", target->getCharacterProfile().exp));
+    notifications->show(string_util::format("Got %d exp.", target->getCharacterProfile().exp));
 
     updateKillTargetObjectives(target);
   }
@@ -116,47 +145,78 @@ bool Player::receiveDamage(Character* source, int damage) {
 }
 
 bool Player::addItem(shared_ptr<Item> item, int amount) {
-  if (!Character::addItem(item, amount)) {
+  // `item` is moved.
+  const string itemText = item ? getItemText(*item, amount) : "";
+  if (!Character::addItem(std::move(item), amount)) {
     VGLOG(LOG_ERR, "Failed to add item to player.");
     return false;
   }
 
-  auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-  notifications->show((amount > 1) ?
-      string_util::format("Acquired item: %s (%d).", item->getName().c_str(), amount) :
-      string_util::format("Acquired item: %s.", item->getName().c_str()));
+  if (_isAnnouncingItems) {
+    auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
+    notifications->show("Got " + itemText + ".");
+  }
 
   _questBook.update(Quest::Objective::Type::COLLECT);
   return true;
 }
 
 bool Player::removeItem(Item* item, int amount) {
-  const string itemName = item->getName();
+  if (!item) {
+    VGLOG(LOG_ERR, "Failed to remove item from player, item: [nullptr].");
+    return false;
+  }
+
+  // Gold is only ever lost by paying, e.g. for a room.
+  const string message = (item->isGold() ? "Paid " : "Lost ") + getItemText(*item, amount) + ".";
   if (!Character::removeItem(item, amount)) {
     VGLOG(LOG_ERR, "Failed to remove item from player.");
     return false;
   }
 
-  auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-  notifications->show((amount > 1) ?
-      string_util::format("Removed item: %s (%d).", itemName.c_str(), amount) :
-      string_util::format("Removed item: %s.", itemName.c_str()));
-
+  if (_isAnnouncingItems) {
+    SceneManager::the().getCurrentScene<GameScene>()->getNotifications()->show(message);
+  }
   return true;
 }
 
-void Player::equip(Equipment* equipment, bool audio) {
-  Character::equip(equipment, audio);
+void Player::useItem(Consumable* consumable) {
+  // The item is destroyed if it's the last one.
+  const char* action = isDrink(*consumable) ? "Drank" : "Ate";
+  const string message = string_util::format("%s %s.", action, consumable->getName().c_str());
+  SceneManager::the().getCurrentScene<GameScene>()->getNotifications()->show(message);
 
-  auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
-  hud->updateEquippedWeapon();
+  withoutAnnouncingItems([&]() { Character::useItem(consumable); });
+}
+
+void Player::discardItem(Item* item, int amount) {
+  const string message = "Dropped " + getItemText(*item, amount) + ".";
+  withoutAnnouncingItems([&]() { Character::discardItem(item, amount); });
+  SceneManager::the().getCurrentScene<GameScene>()->getNotifications()->show(message);
+}
+
+void Player::equip(Equipment* equipment, bool audio) {
+  // This may unequip another one first.
+  withoutAnnouncingItems([&]() { Character::equip(equipment, audio); });
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  scene->getNotifications()->show(string_util::format("Equipped %s.", equipment->getName().c_str()));
+  _questBook.update(Quest::Objective::Type::COLLECT);
+  scene->getHud()->updateEquippedWeapon();
 }
 
 void Player::unequip(Equipment::Type equipmentType, bool audio) {
+  const Equipment* equipment = _equipmentSlots[equipmentType];
   Character::unequip(equipmentType, audio);
 
-  auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
-  hud->updateEquippedWeapon();
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  if (equipment) {
+    if (_isAnnouncingItems) {
+      scene->getNotifications()->show(string_util::format("Unequipped %s.", equipment->getName().c_str()));
+      _questBook.update(Quest::Objective::Type::COLLECT);
+    }
+  }
+  scene->getHud()->updateEquippedWeapon();
 }
 
 void Player::interact(Interactable* target) {
@@ -179,7 +239,8 @@ void Player::addExp(const int exp) {
 
   if (_characterProfile.level > originalLevel) {
     auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-    notifications->show(string_util::format("Congrats! You are now level %d.", _characterProfile.level));
+    notifications->show(string_util::format("Level up! You are now level %d.", _characterProfile.level),
+                        colorscheme::kGold);
   }
 }
 
@@ -202,6 +263,18 @@ void Player::updateInteractableHint() {
   }
   if (auto interactable = getAvailableInteractable()) {
     interactable->showHintUI();
+  }
+}
+
+void Player::updatePickupHint() const {
+  static const vector<EventKeyboard::KeyCode> kKeys = {EventKeyboard::KeyCode::KEY_CAPITAL_Z};
+
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  const bool isShown = controlHints->isShown(kKeys);
+  if (!isShown && !_inRangeItems.empty()) {
+    controlHints->insert(kKeys, "Pick up");
+  } else if (isShown && _inRangeItems.empty()) {
+    controlHints->remove(kKeys);
   }
 }
 

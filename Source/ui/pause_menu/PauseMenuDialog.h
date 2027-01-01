@@ -25,6 +25,7 @@ class PauseMenuDialog final : public AbstractPane {
 
   virtual void update() override;
   virtual void handleInput() override;
+  virtual ControlHints::Profile getControlHintsProfile() const override;  // AbstractPane
 
   void selectLeft();
   void selectRight();
@@ -34,6 +35,7 @@ class PauseMenuDialog final : public AbstractPane {
   void setMessage(const std::string& message) const;
   void setOption(int index, bool visible, const std::string& text="", const std::function<void ()>& handler=[](){}) const;
   void show();
+  void close();
   // Show a message which the player can only dismiss. An option's handler may call this.
   void showMessage(const std::string& message);
 

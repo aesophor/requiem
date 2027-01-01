@@ -23,6 +23,7 @@ class Player final : public Character, public Controllable {
   explicit Player(const std::filesystem::path& jsonFilePath);
   virtual ~Player() override = default;
 
+  virtual void update(const float delta) override;  // Character
   virtual bool showOnMap(float x, float y) override;  // Character
   virtual void onKilled() override;  // Character
 
@@ -31,6 +32,8 @@ class Player final : public Character, public Controllable {
 
   virtual bool addItem(std::shared_ptr<Item> item, int amount=1) override;  // Character
   virtual bool removeItem(Item* item, int amount=1) override;  // Character
+  virtual void useItem(Consumable* consumable) override;  // Character
+  virtual void discardItem(Item* item, int amount) override;  // Character
   virtual void equip(Equipment* equipment, bool audio = true) override;  // Character
   virtual void unequip(Equipment::Type equipmentType, bool audio = true) override;  // Character
   virtual void interact(Interactable* target) override;  // Character
@@ -54,8 +57,16 @@ class Player final : public Character, public Controllable {
   inline QuestBook& getQuestBook() { return _questBook; }
 
  private:
+  // Tell the player that there's something to pick up.
+  void updatePickupHint() const;
+
+  // Run `action` without announcing the items that come and go because of it.
+  template <typename Action>
+  void withoutAnnouncingItems(const Action& action);
+
   PlayerController _playerController;
   QuestBook _questBook;
+  bool _isAnnouncingItems{true};
 };
 
 }  // namespace requiem

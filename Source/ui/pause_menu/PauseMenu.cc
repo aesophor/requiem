@@ -13,6 +13,7 @@
 #include "ui/pause_menu/quest/QuestPane.h"
 #include "ui/pause_menu/skill/SkillPane.h"
 #include "ui/pause_menu/villagers/VillagerPane.h"
+#include "util/AxUtil.h"
 #include "util/Logger.h"
 
 using namespace std;
@@ -23,9 +24,9 @@ namespace requiem {
 
 namespace {
 
-const Vec2 kHeaderPanePos{75, 280};
+const Vec2 kHeaderPanePos{50, 280};
 const Vec2 kStatsPanePos{50, 240};
-const Vec2 kDialogPos{50, 30};
+const Vec2 kDialogPos{50, 38};
 const Vec2 kMainPanePos{230, 240};  // InventoryPane, EquipmentPane... etc
 
 }  // namespace
@@ -41,6 +42,7 @@ PauseMenu::PauseMenu()
   _background->setScaleX(visibleSize.width / _background->getContentSize().width);
   _background->setScaleY(visibleSize.height / _background->getContentSize().height);
   _background->setAnchorPoint({0, 0});
+  ax_util::setAliasTexParameters(_background);
   _background->setPosition({0, 0});
   _layer->addChild(_background, 0);
 
@@ -72,21 +74,17 @@ PauseMenu::PauseMenu()
   _layer->setVisible(false);
 }
 
-ControlHints::Profile PauseMenu::getControlHintsProfile() const {
-  switch (_headerPane->getCurrentIndex()) {
-    case Pane::INVENTORY:
-      return ControlHints::Profile::PAUSE_MENU_INVENTORY;
-    case Pane::EQUIPMENT:
-      return ControlHints::Profile::PAUSE_MENU_EQUIPMENT;
-    case Pane::VILLAGERS:
-      return ControlHints::Profile::PAUSE_MENU_VILLAGERS;
-    case Pane::SKILLS:
-      return ControlHints::Profile::PAUSE_MENU_SKILLS;
-    case Pane::QUESTS:
-      return ControlHints::Profile::PAUSE_MENU_QUESTS;
-    case Pane::OPTIONS:
-    default:
-      return ControlHints::Profile::PAUSE_MENU_OPTIONS;
+void PauseMenu::updateControlHints() const {
+  if (!isVisible()) {
+    return;
+  }
+
+  const AbstractPane* pane = _dialog->isVisible() ? _dialog.get() : getCurrentPane();
+  const auto profile = pane->getControlHintsProfile();
+
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  if (controlHints->getCurrentProfile() != profile) {
+    controlHints->switchToProfile(profile);
   }
 }
 
@@ -105,6 +103,7 @@ void PauseMenu::update() {
 
   _statsPane->update();
   _panes[_headerPane->getCurrentIndex()]->update();
+  updateControlHints();
 }
 
 void PauseMenu::handleInput() {
@@ -114,28 +113,17 @@ void PauseMenu::handleInput() {
   }
 
   if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_Q)) {
-    getCurrentPane()->setVisible(false);
-    _headerPane->selectPrev();
-    getCurrentPane()->update();
-    getCurrentPane()->setVisible(true);
-
-    auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->switchToProfile(getControlHintsProfile());
-
+    show(static_cast<Pane>((getCurrentPaneIdx() + Pane::SIZE - 1) % Pane::SIZE));
   } else if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_E)) {
-    getCurrentPane()->setVisible(false);
-    _headerPane->selectNext();
-    getCurrentPane()->update();
-    getCurrentPane()->setVisible(true);
-
-    auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->switchToProfile(getControlHintsProfile());
+    show(static_cast<Pane>((getCurrentPaneIdx() + 1) % Pane::SIZE));
   }
 
-  _panes[_headerPane->getCurrentIndex()]->handleInput();
+  getCurrentPane()->handleInput();
+  updateControlHints();
 }
 
 void PauseMenu::show(Pane pane) {
+  getCurrentPane()->onLeave();
   getCurrentPane()->setVisible(false);
   _headerPane->select(static_cast<int>(pane));
   getCurrentPane()->setVisible(true);
@@ -152,19 +140,40 @@ AbstractPane* PauseMenu::getCurrentPane() const {
 }
 
 void PauseMenu::setVisible(bool visible) {
-  if (visible && !isVisible()) {
-    _layer->setVisible(true);
-    static_cast<OptionPane*>(_panes[Pane::OPTIONS].get())->selectFirst();
-    
-    auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->pushProfile(getControlHintsProfile());
-
-  } else if (!visible && isVisible()) {
-    _layer->setVisible(false);
-    
-    auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->popProfile();
+  if (visible == isVisible()) {
+    return;
   }
+
+  if (!visible) {
+    // ESC leaves what's open inside of the menu first.
+    if (_dialog->isVisible()) {
+      _dialog->close();
+    } else if (!getCurrentPane()->cancel()) {
+      close();
+    }
+    return;
+  }
+
+  _layer->setVisible(true);
+  static_cast<OptionPane*>(_panes[Pane::OPTIONS].get())->selectFirst();
+
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  controlHints->pushProfile(getCurrentPane()->getControlHintsProfile());
+
+  Audio::the().playSfx(kSfxOpenClosePauseMenu);
+}
+
+void PauseMenu::close() {
+  if (!isVisible()) {
+    return;
+  }
+
+  _dialog->close();
+  getCurrentPane()->onLeave();
+  _layer->setVisible(false);
+
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  controlHints->popProfile();
 
   Audio::the().playSfx(kSfxOpenClosePauseMenu);
 }

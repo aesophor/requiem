@@ -6,8 +6,10 @@
 #include "Constants.h"
 #include "character/Player.h"
 #include "input/InputManager.h"
+#include "ui/Colorscheme.h"
 #include "ui/pause_menu/PauseMenu.h"
 #include "ui/pause_menu/inventory/InventoryPane.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -15,14 +17,35 @@ USING_NS_AX;
 
 namespace requiem {
 
-EquipmentPane::EquipmentPane(PauseMenu* pauseMenu) : AbstractPane{pauseMenu, TableLayout::create(300)} {
+namespace {
+
+const string kPageBg = kPauseMenuDir / "page_bg.png";
+
+const Vec2 kItemsPos{5, -5};
+constexpr float kItemGapHeight = 28.0f;
+constexpr float kItemWidth = 290.0f;
+constexpr float kNameX = 110.0f;
+
+}  // namespace
+
+EquipmentPane::EquipmentPane(PauseMenu* pauseMenu)
+    : AbstractPane{pauseMenu},
+      _background{ui::ImageView::create(kPageBg)} {
+  _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
+
+  _layout->setLayoutType(ui::Layout::Type::ABSOLUTE);
+  _layout->setAnchorPoint({0, 1});  // Make top-left (0, 0)
+  _layout->addChild(_background);
+
   ui::Layout* innerLayout = ui::Layout::create();
+  innerLayout->setPosition(kItemsPos);
 
   for (int i = 0; i < Equipment::Type::SIZE; i++) {
     EquipmentPane* parent = this;
     const string& title = Equipment::kEquipmentTypeStr[i];
     float x = 0;
-    float y = -30.0f * i;
+    float y = -kItemGapHeight * i;
     _equipmentItems.push_back(std::make_unique<EquipmentItem>(parent, title, x, y));
     innerLayout->addChild(_equipmentItems[i]->getLayout());
   }
@@ -85,14 +108,16 @@ Equipment::Type EquipmentPane::getSelectedEquipmentType() const {
 
 EquipmentPane::EquipmentItem::EquipmentItem(EquipmentPane* parent, const string& title, float x, float y)
     : _parent{parent},
-      _layout{TableLayout::create(300)}, // FIXME: remove this literal
+      _layout{TableLayout::create(kItemWidth)},
       _background{ui::ImageView::create(string{kEquipmentRegular})},
       _icon{ui::ImageView::create(string{kEmptyImage})},
       _equipmentTypeLabel{Label::createWithTTF(title, string{kTitleFont}, kRegularFontSize)},
-      _equipmentNameLabel{Label::createWithTTF("---", string{kBoldFont}, kRegularFontSize)} {
+      _equipmentNameLabel{Label::createWithTTF("---", string{kRegularFont}, kRegularFontSize)} {
   _icon->setScale((float) _kEquipmentIconSize / kIconSize);
 
   _background->setAnchorPoint({0, 1});
+  ax_util::setAliasTexParameters(_background);
+  ax_util::setAliasTexParameters(_icon);
   _layout->setPosition({x, y});
   _layout->addChild(_background);
   _layout->row(1);
@@ -108,7 +133,7 @@ EquipmentPane::EquipmentItem::EquipmentItem(EquipmentPane* parent, const string&
   _equipmentNameLabel->setAnchorPoint({0, 1});
   _equipmentNameLabel->getFontAtlas()->setAliasTexParameters();
   _layout->addChild(_equipmentNameLabel);
-  _layout->align(TableLayout::Alignment::CENTER)->padTop(1);
+  _layout->align(TableLayout::Alignment::LEFT)->padLeft(kNameX)->padTop(1);
 }
 
 void EquipmentPane::EquipmentItem::setEquipment(Equipment* equipment) {
@@ -121,10 +146,13 @@ void EquipmentPane::EquipmentItem::setEquipment(Equipment* equipment) {
     _icon->loadTexture(string{kEmptyImage});
     _equipmentNameLabel->setString("---");
   }
+  ax_util::setAliasTexParameters(_icon);
+  _equipmentNameLabel->setTextColor(equipment ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 void EquipmentPane::EquipmentItem::setSelected(bool selected) const {
   _background->loadTexture(selected ? string{kEquipmentHighlighted} : string{kEquipmentRegular});
+  ax_util::setAliasTexParameters(_background);
 }
 
 }  // namespace requiem

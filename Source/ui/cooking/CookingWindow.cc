@@ -19,18 +19,21 @@ namespace requiem {
 
 namespace {
 
+const string kCookingBg = kUIDir / "cooking_bg.png";
+
 constexpr float kMarginX = 20.0f;
-constexpr float kMarginY = 50.0f;
+constexpr float kMarginY = 35.0f;
 
 constexpr int kVisibleRecipeCount = 5;
-constexpr float kListWidth = 289.5f;
+constexpr float kListWidth = 290.0f;
 constexpr float kListItemGapHeight = 25.0f;
-const Vec2 kListViewPos{5, -5};
+constexpr float kContentY = 15.0f;  // right below the title, since there are no tabs
+const Vec2 kListViewPos{5, kContentY - 5};
 
 constexpr float kTextX = 10.0f;
-constexpr float kHintLabelY = -110.0f;
-constexpr float kDescLabelY = -136.0f;
-constexpr float kIngredientLabelY = -165.0f;
+constexpr float kHintLabelY = kContentY - 110.0f;
+constexpr float kDescLabelY = kContentY - 137.0f;
+constexpr float kIngredientLabelY = kContentY - 182.0f;
 constexpr float kIngredientLabelGapX = 140.0f;
 constexpr float kIngredientLabelGapY = 15.0f;
 constexpr int kIngredientColumnCount = 2;
@@ -52,7 +55,7 @@ Label* createLabel(const Vec2& pos) {
 
 CookingWindow::CookingWindow()
     : Window{},
-      _contentBackground{ui::ImageView::create(string{kTradeBg})},
+      _contentBackground{ui::ImageView::create(kCookingBg)},
       _hintLabel{createLabel({kTextX, kHintLabelY})},
       _descLabel{createLabel({kTextX, kDescLabelY})} {
   setTitle("Cooking");
@@ -61,6 +64,8 @@ CookingWindow::CookingWindow()
   resize(bgSize.width + kMarginX, bgSize.height + kMarginY);
 
   _contentBackground->setAnchorPoint({0, 1});
+  _contentBackground->setPosition({0, kContentY});
+  ax_util::setAliasTexParameters(_contentBackground);
   _contentLayout->setLayoutType(ui::Layout::Type::ABSOLUTE);
   _contentLayout->addChild(_contentBackground);
 
@@ -120,8 +125,8 @@ void CookingWindow::confirm() {
   }
 
   if (!Cookbook::cook(*recipe, getPlayer())) {
-    auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-    notifications->show("You don't have everything for this yet.");
+    _descLabel->setString("You don't have everything for this yet.");
+    _descLabel->setTextColor(colorscheme::kLightRed);
     return;
   }
   refreshList();
@@ -135,6 +140,7 @@ void CookingWindow::refreshList() {
 void CookingWindow::refreshDetails() {
   const Cookbook::Recipe* recipe = getSelectedRecipe();
   _descLabel->setString(recipe ? recipe->result->getDesc() : "You don't know any recipes yet.");
+  _descLabel->setTextColor(recipe ? colorscheme::kWhite : colorscheme::kGrey);
 
   for (size_t i = 0; i < _ingredientLabels.size(); i++) {
     Label* label = _ingredientLabels[i];
@@ -158,8 +164,7 @@ CookingWindow::RecipeListView::RecipeListView(const int visibleItemCount)
     ax_util::setAliasTexParameters(listViewItem->getIcon());
 
     Label* label = listViewItem->getLabel();
-    label->setString(recipe->result->getName() +
-                     (recipe->amount > 1 ? string_util::format(" (%d)", recipe->amount) : ""));
+    label->setString(Notifications::toItemText(recipe->result->getName(), recipe->amount));
     label->setTextColor(Cookbook::hasIngredients(*recipe, getPlayer()) ? colorscheme::kWhite : colorscheme::kGrey);
   };
 }

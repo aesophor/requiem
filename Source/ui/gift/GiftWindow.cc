@@ -10,9 +10,9 @@
 #include "input/InputManager.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "ui/Colorscheme.h"
 #include "util/AxUtil.h"
 #include "util/JsonUtil.h"
-#include "util/StringUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -23,17 +23,20 @@ namespace requiem {
 namespace {
 
 // The window has to fit in between the two letterboxes of the dialogue.
-constexpr float kWindowWidth = 310.0f;
-constexpr float kWindowHeight = 168.0f;
-const Vec2 kListViewPos{0, 12};
+constexpr float kWindowWidth = 320.0f;
+constexpr float kWindowHeight = 190.0f;
+
+const string kGiftBg = kUIDir / "gift_bg.png";
+constexpr float kContentY = 15.0f;  // right below the title
+const Vec2 kListViewPos{5, kContentY - 5};
 
 constexpr int kVisibleItemCount = 4;
-constexpr float kWidth = 289.5f;
-constexpr float kHeight = 80.0f;
-constexpr float kItemGapHeight = 21.0f;
+constexpr float kWidth = 290.0f;
+constexpr float kHeight = 95.0f;
+constexpr float kItemGapHeight = 25.0f;
 
 constexpr float kDescLabelX = 5.0f;
-constexpr float kDescLabelY = -86.0f;
+constexpr float kDescLabelY = -107.0f;
 
 constexpr array<Item::Type, Item::Type::SIZE> kItemTypes{
   Item::Type::CONSUMABLE, Item::Type::MISC, Item::Type::FURNITURE, Item::Type::EQUIPMENT
@@ -64,10 +67,17 @@ GiftWindow::GiftWindow(Player* player, Npc* npc)
     : Window{kWindowWidth, kWindowHeight},
       _player{player},
       _npc{npc},
+      _background{ui::ImageView::create(kGiftBg)},
       _giftListView{std::make_unique<GiftListView>(getGiftableItems(player))} {
+  _offsetY = 0;  // the control hints are in the lower letterbox
   setTitle("A gift for " + npc->getCharacterProfile().name);
 
   _contentLayout->setLayoutType(ui::Layout::Type::ABSOLUTE);
+  _background->setAnchorPoint({0, 1});
+  _background->setPosition({0, kContentY});
+  ax_util::setAliasTexParameters(_background);
+  _contentLayout->addChild(_background);
+
   _giftListView->getLayout()->setPosition(kListViewPos);
   _contentLayout->addChild(_giftListView->getLayout());
 }
@@ -89,7 +99,7 @@ void GiftWindow::setVisible(bool visible) {
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
   if (!isVisible() && visible) {
     _wereControlHintsVisible = controlHints->isVisible();
-    controlHints->pushProfile(ControlHints::Profile::GIFT);
+    controlHints->pushProfile(getItems().empty() ? ControlHints::Profile::GIFT_EMPTY : ControlHints::Profile::GIFT);
     controlHints->setVisible(true);
   } else if (isClosing) {
     controlHints->popProfile();
@@ -112,12 +122,15 @@ void GiftWindow::confirm() {
 
   // The item is destroyed if it's the last one.
   const string itemJsonFilePath = item->getItemProfile().jsonFilePath.native();
-  if (!_player->removeItem(item)) {
+  const string itemName = item->getName();
+  // Not Player::removeItem(), which would announce it as a loss.
+  if (!_player->Character::removeItem(item)) {
     return;
   }
   _isGiven = true;
 
   auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  scene->getNotifications()->show("Gave " + itemName + " to " + _npc->getCharacterProfile().name + ".");
   const string id = _npc->getNpcProfile().friendshipId;
   // This window is destroyed when `self` goes out of scope.
   const auto self = scene->getWindowManager()->pop();
@@ -130,9 +143,7 @@ GiftWindow::GiftListView::GiftListView(const vector<Item*>& items)
   _setObjectCallback = [](ListViewItem* listViewItem, Item* item) {
     listViewItem->getIcon()->loadTexture(item->getIconPath().native());
     ax_util::setAliasTexParameters(listViewItem->getIcon());
-    listViewItem->getLabel()->setString(
-        item->getAmount() > 1 ? string_util::format("%s (%d)", item->getName().c_str(), item->getAmount())
-                              : item->getName());
+    listViewItem->getLabel()->setString(Notifications::toItemText(item->getName(), item->getAmount()));
   };
 
   _descLabel->getFontAtlas()->setAliasTexParameters();
@@ -159,6 +170,7 @@ void GiftWindow::GiftListView::selectDown() {
 void GiftWindow::GiftListView::updateDesc() {
   const Item* item = getSelectedObject();
   _descLabel->setString(item ? item->getDesc() : "You have nothing to give.");
+  _descLabel->setTextColor(item ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 }  // namespace requiem

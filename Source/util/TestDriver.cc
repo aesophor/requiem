@@ -547,13 +547,7 @@ class Snapshot final {
     addMember(_json, "player", std::move(obj));
     addMealAndEffectiveStats(player);
 
-    Value inventory(rapidjson::kObjectType);
-    for (const auto& items : player.getInventory()) {
-      for (const auto item : items) {
-        addMember(inventory, item->getItemProfile().jsonFilePath.c_str(), Value(item->getAmount()));
-      }
-    }
-    addMember(_json, "inventory", std::move(inventory));
+    addMember(_json, "inventory", serializeInventory(player));
 
     // These are in "inventory" too.
     Value furniture(rapidjson::kObjectType);
@@ -562,13 +556,7 @@ class Snapshot final {
     }
     addMember(_json, "furniture", std::move(furniture));
 
-    Value equipped(rapidjson::kArrayType);
-    for (const auto equipment : player.getEquipmentSlots()) {
-      if (equipment) {
-        append(equipped, str(equipment->getItemProfile().jsonFilePath.native()));
-      }
-    }
-    addMember(_json, "equipped", std::move(equipped));
+    addMember(_json, "equipped", serializeEquipped(player));
 
     Value quests(rapidjson::kObjectType);
     addMember(quests, "inProgress", serializeQuests(player.getQuestBook().getInProgressQuests()));
@@ -588,10 +576,32 @@ class Snapshot final {
         if (const auto info = playerParty->getWaitingMemberLocationInfo(jsonFilePath)) {
           addMember(memberObj, "waitingAt", str(info->tmxMapFilePath));
         }
+        addMember(memberObj, "inventory", serializeInventory(*member));
+        addMember(memberObj, "equipped", serializeEquipped(*member));
         append(party, std::move(memberObj));
       }
     }
     addMember(_json, "party", std::move(party));
+  }
+
+  Value serializeInventory(const Character& character) {
+    Value inventory(rapidjson::kObjectType);
+    for (const auto& items : character.getInventory()) {
+      for (const auto item : items) {
+        addMember(inventory, item->getItemProfile().jsonFilePath.c_str(), Value(item->getAmount()));
+      }
+    }
+    return inventory;
+  }
+
+  Value serializeEquipped(const Character& character) {
+    Value equipped(rapidjson::kArrayType);
+    for (const auto equipment : character.getEquipmentSlots()) {
+      if (equipment) {
+        append(equipped, str(equipment->getItemProfile().jsonFilePath.native()));
+      }
+    }
+    return equipped;
   }
 
   Value serializeQuests(const vector<Quest*>& quests) {
@@ -622,6 +632,7 @@ class Snapshot final {
         addMember(obj, "isEnemy", Value(npc->getDisposition() == Npc::Disposition::ENEMY));
         addMember(obj, "health", Value(profile.health));
         addMember(obj, "isKilled", Value(npc->isKilled()));
+        addMember(obj, "isAttacking", Value(npc->isAttacking()));
         addMember(obj, "isVisible", Value(npc->getNode() && npc->getNode()->isVisible()));
         addMember(obj, "isFading", Value(npc->isFading()));
         append(npcs, std::move(obj));

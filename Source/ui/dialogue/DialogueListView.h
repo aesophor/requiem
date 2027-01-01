@@ -24,6 +24,9 @@ class DialogueListView final : public ListView<Dialogue*> {
 
   void selectFirst();
   int getVisibleItemCount() const;
+  // The top-left corner of the first line of text, relative to getLayout().
+  ax::Vec2 getTextPosition() const;
+  float getTextHeight() const;
 
   // Update the position and size of DialogueListView
   // See ui/dialogue/DialogueMenu.cc and ui/dialogue/Subtitles.cc

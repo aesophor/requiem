@@ -8,6 +8,8 @@
 #include <axmol.h>
 #include <2d/Label.h>
 
+#include "ui/Colorscheme.h"
+
 namespace requiem {
 
 class TimedLabelService {
@@ -32,7 +34,7 @@ class TimedLabelService {
   virtual ~TimedLabelService() = default;
 
   void update(const float delta);
-  void show(const std::string& message);
+  virtual void show(const std::string& message, const ax::Color4B& textColor=colorscheme::kWhite);
   // While muted, show() does nothing.
   inline void setMuted(const bool muted) { _isMuted = muted; }
   inline ax::Layer* getLayer() const { return _layer; }

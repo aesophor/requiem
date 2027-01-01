@@ -2,10 +2,16 @@
 
 #include "DialogueMenu.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "Assets.h"
 #include "character/Npc.h"
 #include "gameplay/DialogueManager.h"
 #include "input/InputManager.h"
+#include "scene/GameScene.h"
+#include "scene/SceneManager.h"
+#include "ui/Colorscheme.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -15,37 +21,67 @@ namespace requiem {
 
 namespace {
 
-// The positionX of DialogueMenu will be updated dynamically in runtime.
-// See DialogueMenu::updatePosition() and ui/dialogue/Subtitles.cc
-const Vec2 kDialogueMenuBgPos{0, 63};
-const Vec2 kDialogueMenuPos{0, 60};
-constexpr int kMinItemCount = 3;  // these fit in without moving anything
+// The menu replaces the lower letterbox, see Subtitles::update(). It grows with the number of
+// options, so it lets the characters behind it shine through.
+constexpr uint8_t kBgOpacity = 190;
+constexpr float kMinHeight = 50.0f;
+constexpr float kPaddingY = 6.0f;
+constexpr float kTextOffsetY = 2.0f;  // the glyphs are in the lower half of a label
 
 }  // namespace
 
 DialogueMenu::DialogueMenu()
     : _layer{Layer::create()},
-      _background{ui::ImageView::create(string{kDialogueMenuBg})},
+      _background{ui::ImageView::create(string{kShade})},
+      _title{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)},
       _dialogueListView{make_unique<DialogueListView>(this)} {
-  _background->setAnchorPoint({0, 1});  // make top-left (0, 0)
-  _background->setPosition(kDialogueMenuBgPos);
+  _background->setAnchorPoint({0, 0});
+  _background->setScaleX(Director::getInstance()->getWinSize().width);
+  _background->setOpacity(kBgOpacity);
   _layer->addChild(_background, 0);
 
+  _title->setAnchorPoint({0, 1});
+  _title->setTextColor(colorscheme::kGrey);
+  _title->getFontAtlas()->setAliasTexParameters();
+  _layer->addChild(_title);
+
   _dialogueListView->getLayout()->setAnchorPoint({0, 0});
-  _dialogueListView->getLayout()->setPosition(kDialogueMenuPos);
   _layer->addChild(_dialogueListView->getLayout());
   _layer->setVisible(false);
 }
 
-void DialogueMenu::updatePosition() {
-  const int numExtraItems = std::max(0, _dialogueListView->getVisibleItemCount() - kMinItemCount);
-  const float extraHeight = numExtraItems * DialogueListView::kItemGapHeight;
-  const float bgHeight = _background->getContentSize().height;
+void DialogueMenu::setTitle(const string& title) {
+  _title->setString(title);
+}
 
-  _background->setPositionY(kDialogueMenuBgPos.y + extraHeight);
-  _background->setScaleY((bgHeight + extraHeight) / bgHeight);
-  _dialogueListView->getLayout()->setPositionY(kDialogueMenuPos.y + extraHeight);
+void DialogueMenu::updatePosition() {
+  constexpr float kRowHeight = DialogueListView::kItemGapHeight;
+  const bool hasTitle = !_title->getString().empty();
+  const int numRows = _dialogueListView->getVisibleItemCount() + (hasTitle ? 1 : 0);
+  const float height = std::max(kMinHeight, numRows * kRowHeight + kPaddingY * 2);
+  _background->setScaleY(height);
+
+  // Center the rows vertically. Labels are positioned by their top-left corners.
+  const float firstRowCenterY = (height + (numRows - 1) * kRowHeight) / 2;
+  const float firstRowY = std::floor(firstRowCenterY + _dialogueListView->getTextHeight() / 2 + kTextOffsetY);
+  const float firstOptionY = firstRowY - (hasTitle ? kRowHeight : 0);
+
   _dialogueListView->updatePosition();
+  const Vec2 textPosition = _dialogueListView->getTextPosition();
+  _dialogueListView->getLayout()->setPositionY(firstOptionY - textPosition.y);
+  _title->setPosition(_dialogueListView->getLayout()->getPositionX() + textPosition.x, firstRowY);
+}
+
+void DialogueMenu::updateControlHints() {
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  const auto profile = controlHints->getCurrentProfile();
+
+  if (_layer->isVisible() && profile == ControlHints::Profile::GAME) {
+    controlHints->pushProfile(ControlHints::Profile::DIALOGUE_MENU);
+    controlHints->setVisible(true);
+  } else if (!_layer->isVisible() && profile == ControlHints::Profile::DIALOGUE_MENU) {
+    controlHints->popProfile();
+  }
 }
 
 void DialogueMenu::handleInput() {

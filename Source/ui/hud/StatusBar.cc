@@ -2,6 +2,10 @@
 
 #include "StatusBar.h"
 
+#include <algorithm>
+
+#include "util/AxUtil.h"
+
 using namespace std;
 USING_NS_AX;
 
@@ -23,6 +27,10 @@ StatusBar::StatusBar(const string& leftPaddingImgPath,
   _statusBarImg->setAnchorPoint({0, 0});
   _statusBarImg->setScaleX(_maxLength);
 
+  for (auto image : {_leftPaddingImg, _rightPaddingImg, _statusBarImg}) {
+    ax_util::setAliasTexParameters(image);
+  }
+
   _layout->setLayoutType(ui::Layout::Type::HORIZONTAL);
   _layout->addChild(_leftPaddingImg);
   _layout->addChild(_statusBarImg);
@@ -42,8 +50,10 @@ void StatusBar::update(const float delta) {
 }
 
 void StatusBar::update(const int currentVal, const int fullVal) {
-  _statusBarImg->setScaleX(_maxLength * currentVal / fullVal);
-  _rightPaddingImg->setPositionX(_statusBarImg->getPositionX() + _maxLength * currentVal / fullVal);
+  const float length = fullVal > 0 ? _maxLength * std::clamp(currentVal, 0, fullVal) / fullVal : 0;
+  _statusBarImg->setScaleX(length);
+  _rightPaddingImg->setPositionX(_statusBarImg->getPositionX() + length);
+  _rightPaddingImg->setVisible(length > 0);
 }
 
 }  // namespace requiem

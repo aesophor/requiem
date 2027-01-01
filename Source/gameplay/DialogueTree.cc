@@ -34,8 +34,10 @@ vector<Dialogue*> getAvailableNodes(const vector<unique_ptr<Dialogue>>& nodes) {
   return ret;
 }
 
-// The options added by the game go in front of this one.
-constexpr char kLeaveLine[] = "Leave.";
+// The options added by the game go in front of this one, so that it's always the last one.
+bool isLeaveLine(const string& line) {
+  return line == "Leave." || line == "Nothing.";
+}
 
 }  // namespace
 
@@ -198,7 +200,7 @@ void DialogueTree::addGiftDialogue() {
 void DialogueTree::insertBeforeLeave(unique_ptr<DialogueTree::Node> node) {
   auto& children = _rootNode->_children;
   const auto it = std::find_if(children.begin(), children.end(), [](const auto& child) {
-    return !child->_lines.empty() && child->_lines.front() == kLeaveLine;
+    return !child->_lines.empty() && isLeaveLine(child->_lines.front());
   });
   children.insert(it, std::move(node));
 }
@@ -213,7 +215,7 @@ void DialogueTree::addAllyDialogueToRootNode() {
     toggleJoinPartyNode->_cmds.resize(1);
 
     _toggleJoinPartyNode = toggleJoinPartyNode.get();
-    _rootNode->_children.push_back(std::move(toggleJoinPartyNode));
+    insertBeforeLeave(std::move(toggleJoinPartyNode));
   }
 
   if (_owner->getParty()) {
@@ -222,7 +224,7 @@ void DialogueTree::addAllyDialogueToRootNode() {
     toggleWaitNode->_cmds.resize(1);
 
     _toggleWaitNode = toggleWaitNode.get();
-    _rootNode->_children.push_back(std::move(toggleWaitNode));
+    insertBeforeLeave(std::move(toggleWaitNode));
   }
 }
 

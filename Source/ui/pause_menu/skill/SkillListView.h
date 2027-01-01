@@ -24,6 +24,8 @@ class SkillListView final : public ListView<Skill*> {
   void showSkillsByType(Skill::Type skillType);
 
  private:
+  void updateDesc();
+
   PauseMenu* _pauseMenu;
   ax::Label* _descLabel;
 };

@@ -320,6 +320,11 @@ void CommandHandler::addItem(const vector<string>& args) {
   }
 
   unique_ptr<Item> item = Item::create(args[1]);
+  if (!item) {
+    setError(string_util::format("No such item: [%s]", args[1].c_str()));
+    return;
+  }
+
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
   if (!player) {
@@ -363,6 +368,11 @@ void CommandHandler::removeItem(const vector<string>& args) {
   }
 
   unique_ptr<Item> item = Item::create(args[1]);
+  if (!item) {
+    setError(string_util::format("No such item: [%s]", args[1].c_str()));
+    return;
+  }
+
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
   if (!player) {
@@ -468,7 +478,12 @@ void CommandHandler::addSkill(const vector<string>& args) {
   }
 
   const fs::path skillJsonFilePath{args[1]};
-  if (!player->addSkill(Skill::create(skillJsonFilePath, player))) {
+  shared_ptr<Skill> skill = Skill::create(skillJsonFilePath, player);
+  if (!skill) {
+    setError(string_util::format("No such skill: [%s]", skillJsonFilePath.c_str()));
+    return;
+  }
+  if (!player->addSkill(std::move(skill))) {
     setError(string_util::format("Failed to add skill [%s], already added", skillJsonFilePath.c_str()));
     return;
   }
@@ -506,6 +521,12 @@ void CommandHandler::removeSkill(const vector<string>& args) {
 void CommandHandler::updateDialogueTree(const vector<string>& args) {
   if (args.size() < 3) {
     setError(string_util::format("Usage: %s <npcJsonFilePath> <dialogueTreeJson>", args[0].c_str()));
+    return;
+  }
+
+  const rapidjson::Document json = json_util::loadFromFile(args[2]);
+  if (!json.IsObject() || !json.HasMember("isQuestDialogueTree")) {
+    setError(string_util::format("No such dialogue tree: [%s]", args[2].c_str()));
     return;
   }
 
@@ -692,6 +713,11 @@ void CommandHandler::partyMemberWaitAt(const vector<string>& args) {
   }
 
   const string& tmxMapFilePath{args[1]};
+  error_code ec;
+  if (!fs::exists(tmxMapFilePath, ec)) {
+    setError(string_util::format("No such map: [%s]", tmxMapFilePath.c_str()));
+    return;
+  }
   player->getParty()->askMemberToWait(targetNpc, tmxMapFilePath, x, y);
   setSuccess();
 }
@@ -835,8 +861,10 @@ void CommandHandler::kill(const vector<string>& args) {
   }
 
   const bool wasSetToKill = targetNpc->isSetToKill();
-  targetNpc->receiveDamage(player, 99999);
   if (!wasSetToKill) {
+    // Not a hit, so there's neither a damage number nor a hit fx.
+    targetNpc->die(player);
+    player->addExp(targetNpc->getCharacterProfile().exp);
     player->updateKillTargetObjectives(targetNpc);
   }
   setSuccess();
@@ -966,6 +994,14 @@ void CommandHandler::rentRoomCheckIn(const vector<string>& args) {
     return;
   }
 
+  auto roomRentalTracker = SceneManager::the().getCurrentScene<GameScene>()->getRoomRentalTracker();
+  const string& tmxMapFilePath = args[1];
+  if (roomRentalTracker->hasCheckedIn(tmxMapFilePath)) {
+    VGLOG(LOG_INFO, "Already rented a room in this inn.");
+    setSuccess();
+    return;
+  }
+
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
   if (player->getGoldBalance() < fee) {
@@ -973,20 +1009,25 @@ void CommandHandler::rentRoomCheckIn(const vector<string>& args) {
     return;
   }
 
-  auto roomRentalTracker = SceneManager::the().getCurrentScene<GameScene>()->getRoomRentalTracker();
-  const string& tmxMapFilePath = args[1];
-  if (!roomRentalTracker->checkIn(tmxMapFilePath)) {
-    VGLOG(LOG_INFO, "Already rented a room in this inn.");
-    setSuccess();
+  const string& bedroomKeyJsonFilePath = args[2];
+  unique_ptr<Item> bedroomKey = Item::create(bedroomKeyJsonFilePath);
+  if (!bedroomKey) {
+    setError(string_util::format("No such item: [%s]", bedroomKeyJsonFilePath.c_str()));
     return;
   }
 
-  auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-  notifications->show("You have successfully rented a room.");
+  roomRentalTracker->checkIn(tmxMapFilePath);
 
-  const string& bedroomKeyJsonFilePath = args[2];
-  player->addItem(Item::create(bedroomKeyJsonFilePath));
-  player->removeGold(fee);
+  // If there's no fee, then somebody else has rented this room for the player.
+  if (fee > 0) {
+    auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
+    notifications->show("You rented a room.");
+  }
+
+  player->addItem(std::move(bedroomKey));
+  if (fee > 0) {
+    player->removeGold(fee);
+  }
 
   auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
   inGameTime->runAfter(24, 0, 0, string_util::format("%s %s %s", cmd::kRentRoomCheckOut,
@@ -1411,6 +1452,8 @@ void CommandHandler::setPos(const vector<string>& args) {
     setSuccess();
     return;
   }
+
+  setError(string_util::format("Failed to set position of target [%s], not found", target.c_str()));
 }
 
 void CommandHandler::retainBodyIfKilled(const vector<string>& args) {

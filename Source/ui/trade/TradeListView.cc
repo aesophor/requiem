@@ -2,15 +2,18 @@
 
 #include "TradeListView.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "Assets.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "ui/AmountSelectionWindow.h"
+#include "ui/Colorscheme.h"
 #include "ui/WindowManager.h"
 #include "ui/hud/Notifications.h"
 #include "ui/trade/TradeWindow.h"
+#include "util/AxUtil.h"
 #include "util/StringUtil.h"
 
 using namespace std;
@@ -22,12 +25,15 @@ namespace requiem {
 namespace {
 
 constexpr int kVisibleItemCount = 5;
-constexpr float kWidth = 289.5f;
+constexpr float kWidth = 290.0f;
 constexpr float kHeight = 120.0f;
 constexpr float kItemGapHeight = 25.0f;
 
 constexpr float kDescLabelX = 5.0f;
 constexpr float kDescLabelY = -132.0f;
+
+constexpr float kPriceRightX = 280.0f;
+constexpr float kPriceY = -2.0f;
 
 }  // namespace
 
@@ -35,6 +41,16 @@ TradeListView::TradeListView(TradeWindow* tradeWindow)
     : ListView<Item*>{kVisibleItemCount, kWidth, kHeight, kItemGapHeight, kItemRegular, kItemHighlighted},
       _tradeWindow{tradeWindow},
       _descLabel{Label::createWithTTF("", string{assets::kRegularFont}, assets::kRegularFontSize)} {
+  for (const auto& listViewItem : _listViewItems) {
+    Label* priceLabel = Label::createWithTTF("", string{kRegularFont}, kRegularFontSize);
+    priceLabel->getFontAtlas()->setAliasTexParameters();
+    priceLabel->setTextColor(colorscheme::kGrey);
+    listViewItem->getLayout()->addChild(priceLabel);
+    priceLabel->setAnchorPoint({1, 1});
+    priceLabel->setPosition({kPriceRightX, kPriceY});
+    _priceLabels[listViewItem.get()] = priceLabel;
+  }
+
   // _setObjectCallback is called at the end of ListView<T>::ListViewItem::setObject()
   // see ui/ListView.h
   _setObjectCallback = [this](ListViewItem* listViewItem, Item* item) {
@@ -43,17 +59,10 @@ TradeListView::TradeListView(TradeWindow* tradeWindow)
 
     assert(item != nullptr);
     icon->loadTexture(item->getIconPath().native());
-    label->setString(item->getName());
-
-    // Display item price unless it's free.
-    if (!_tradeWindow->isFree()) {
-      label->setString(string{label->getString()} + string_util::format(" [$%d]", item->getItemProfile().price));
-    }
-
-    // Display item amount if amount > 1
-    if (item->getAmount() > 1) {
-      label->setString(string{label->getString()} + string_util::format(" (%d)", item->getAmount()));
-    }
+    ax_util::setAliasTexParameters(icon);
+    label->setString(Notifications::toItemText(item->getName(), item->getAmount()));
+    _priceLabels.at(listViewItem)->setString(
+        _tradeWindow->isFree() ? "" : string_util::format("%d gold", item->getItemProfile().price));
   };
 
   _descLabel->getFontAtlas()->setAliasTexParameters();
@@ -74,10 +83,10 @@ void TradeListView::confirm() {
   Character* seller = _tradeWindow->getSeller();
   Character* buyer = _tradeWindow->getBuyer();
 
+  // What can't be sold isn't listed, see TradeWindow::isTradable().
   const bool isStoring = _tradeWindow->getMode() == TradeWindow::Mode::STORAGE;
   if (isStoring ? !item->isStorable() : !item->isDisposable()) {
-    auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-    notifications->show(isStoring ? "You can't store this." : "You can't give this away.");
+    refuse(isStoring ? "You can't store this." : "You can't give this away.");
     return;
   }
 
@@ -85,25 +94,20 @@ void TradeListView::confirm() {
     doTrade(buyer, seller, item, 1);
 
   } else {
-    auto window = std::make_unique<AmountSelectionWindow>();
+    const int maxAmount = item->getAmount();
+    auto window = std::make_unique<AmountSelectionWindow>(maxAmount);
     AmountSelectionWindow* windowRawPtr = window.get();
 
-    auto onSubmit = [windowRawPtr, this, buyer, seller, item]() {
-      const string& buf = windowRawPtr->getTextField()->getString();
-      int amount = 0;
-
-      auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-      try {
-        amount = std::stoi(buf);
-      } catch (const std::invalid_argument& ex) {
-        notifications->show("Invalid amount");
-      } catch (const std::out_of_range& ex) {
-        notifications->show("Amount too large or too small");
-      } catch (...) {
-        notifications->show("Unknown error while parsing amount");
+    auto onSubmit = [windowRawPtr, this, buyer, seller, item, maxAmount]() {
+      // The text consists of a few digits only.
+      const int amount = std::stoi(windowRawPtr->getTextField()->getString());
+      if (amount < 1 || amount > maxAmount) {
+        refuse(string_util::format("Choose a number from 1 to %d.", maxAmount));
+        return;
       }
-
-      doTrade(buyer, seller, item, amount);
+      if (std::find(_objects.begin(), _objects.end(), item) != _objects.end()) {
+        doTrade(buyer, seller, item, amount);
+      }
     };
 
     auto onDismiss = []() {
@@ -115,6 +119,7 @@ void TradeListView::confirm() {
 
     window->getTextField()->setOnSubmit(onSubmit);
     window->getTextField()->setOnDismiss(onDismiss);
+    window->getTextField()->setOnCancel(onDismiss);
     window->getTextField()->setReceivingInput(true);
 
     auto wm = SceneManager::the().getCurrentScene<GameScene>()->getWindowManager();
@@ -124,68 +129,102 @@ void TradeListView::confirm() {
 
 void TradeListView::selectUp() {
   ListView<Item*>::selectUp();
-
-  if (_objects.empty()) {
-    return;
-  }
-
-  Item* selectedItem = getSelectedObject();
-  assert(selectedItem != nullptr);
-  _descLabel->setString(selectedItem->getDesc());
+  clearRefusal();
 }
 
 void TradeListView::selectDown() {
   ListView<Item*>::selectDown();
+  clearRefusal();
+}
 
-  if (_objects.empty()) {
-    return;
-  }
+void TradeListView::refuse(const string& reason) {
+  _refusal = reason;
+  updateDesc();
+}
 
-  Item* selectedItem = getSelectedObject();
-  assert(selectedItem != nullptr);
-  _descLabel->setString(selectedItem->getDesc());
+void TradeListView::clearRefusal() {
+  refuse("");
+}
+
+void TradeListView::updateDesc() {
+  const Item* item = getSelectedObject();
+  _descLabel->setString(!_refusal.empty() ? _refusal : item ? item->getDesc() : "Nothing here yet.");
+  _descLabel->setTextColor(!_refusal.empty() ? colorscheme::kLightRed :
+                           item ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 void TradeListView::showCharactersItemByType(Character* owner, Item::Type itemType) {
   // Show the owner's items of the specified type.
-  setObjects(owner->getInventory()[itemType]);
-
-  // Update description label.
-  _descLabel->setString((_objects.size() > 0) ? _objects[_current]->getDesc() : "");
+  vector<Item*> items;
+  for (Item* item : owner->getInventory()[itemType]) {
+    if (_tradeWindow->isTradable(item)) {
+      items.push_back(item);
+    }
+  }
+  setObjects(items);
+  updateDesc();
 }
 
 void TradeListView::doTrade(Character* buyer,
                             Character* seller,
                             Item* item,
-                            const int amount) const {
-  if (amount <= 0) {
+                            const int amount) {
+  clearRefusal();
+
+  if (_tradeWindow->isFree()) {
+    transferForFree(buyer, seller, item, amount);
     return;
   }
+
+  auto buyingPlayer = dynamic_cast<Player*>(buyer);
+  const int totalPrice = item->getItemProfile().price * amount;
+  if (buyer->getGoldBalance() < totalPrice) {
+    refuse(buyingPlayer ? "You don't have enough gold."
+                        : buyer->getCharacterProfile().name + " doesn't have enough gold.");
+    return;
+  }
+
+  // Player would announce each of these, but it's one trade. The item may be destroyed below.
+  const string itemJsonFilePath = item->getItemProfile().jsonFilePath;
+  const string itemText = Notifications::toItemText(item->getName(), amount);
+  const shared_ptr<Item> gold = Item::create(kGoldCoin);
+  buyer->Character::removeItem(gold.get(), totalPrice);
+  seller->Character::addItem(Item::create(kGoldCoin), totalPrice);
+  buyer->Character::addItem(Item::create(itemJsonFilePath), amount);
+  seller->Character::removeItem(item, amount);
 
   auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-  const int price = item->getItemProfile().price;
+  notifications->show(string_util::format("%s %s for %d gold.", buyingPlayer ? "Bought" : "Sold",
+                                          itemText.c_str(), totalPrice));
 
-  // Check if `amount` is valid.
-  if (amount > item->getAmount()) {
-    notifications->show("Invalid amount");
-    return;
+  // Both the item and the gold may be what a quest asks for.
+  if (auto player = buyingPlayer ? buyingPlayer : dynamic_cast<Player*>(seller)) {
+    player->getQuestBook().update(Quest::Objective::Type::COLLECT);
   }
+}
 
-  if (!_tradeWindow->isFree()) {
-    if (buyer->getGoldBalance() < price * amount) {
-      notifications->show("The buyer doesn't have sufficient amount of gold.");
-      return;
-    }
+void TradeListView::transferForFree(Character* buyer,
+                                    Character* seller,
+                                    Item* item,
+                                    const int amount) const {
+  const bool isStorage = _tradeWindow->getMode() == TradeWindow::Mode::STORAGE;
+  const string itemJsonFilePath = item->getItemProfile().jsonFilePath;
+  const string itemText = Notifications::toItemText(item->getName(), amount);
+  auto receivingPlayer = dynamic_cast<Player*>(buyer);
 
-    if (!item->isGold()) {
-      buyer->removeGold(price * amount);
-      seller->addGold(price * amount);
-    }
+  // The item is only moved, so Player shouldn't announce that it has been acquired or removed.
+  buyer->Character::addItem(Item::create(itemJsonFilePath), amount);
+  seller->Character::removeItem(item, amount);
+
+  const string message = receivingPlayer ? "Took " + itemText + "." :
+                         isStorage ? "Stored " + itemText + "." :
+                                     "Gave " + itemText + " to " + buyer->getCharacterProfile().name + ".";
+  auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
+  notifications->show(message);
+
+  if (receivingPlayer) {
+    receivingPlayer->getQuestBook().update(Quest::Objective::Type::COLLECT);
   }
-
-  // Transfer items
-  buyer->addItem(Item::create(item->getItemProfile().jsonFilePath), amount);
-  seller->removeItem(item, amount);
 }
 
 }  // namespace requiem

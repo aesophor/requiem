@@ -2,10 +2,12 @@
 
 #include "PauseMenuDialog.h"
 
+#include <algorithm>
+
 #include "Assets.h"
-#include "scene/GameScene.h"
-#include "scene/SceneManager.h"
+#include "input/InputManager.h"
 #include "ui/TableLayout.h"
+#include "util/AxUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
@@ -55,6 +57,15 @@ void PauseMenuDialog::handleInput() {
   }
 }
 
+ControlHints::Profile PauseMenuDialog::getControlHintsProfile() const {
+  const auto numOptions = std::count_if(_options.begin(), _options.end(), [](const auto& option) {
+    return option->isVisible();
+  });
+  return numOptions == 0 ? ControlHints::Profile::PAUSE_MENU_DIALOG_PROMPT :
+         numOptions == 1 ? ControlHints::Profile::PAUSE_MENU_DIALOG_MESSAGE :
+                           ControlHints::Profile::PAUSE_MENU_DIALOG;
+}
+
 void PauseMenuDialog::selectLeft() {
   selectNextVisible(-1);
 }
@@ -78,15 +89,10 @@ void PauseMenuDialog::confirm() {
   if (_options.size() == 0) {
     return;
   }
-  setVisible(false);
-  _options[0]->setSelected(true);
-  _options[_current]->setSelected(false);
   // The handler may reuse this dialog, which replaces the handlers of its options.
   const auto handler = _options[_current]->getHandler();
+  close();
   handler();
-
-  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-  controlHints->setVisible(!isVisible());
 }
 
 void PauseMenuDialog::reset() {
@@ -94,6 +100,7 @@ void PauseMenuDialog::reset() {
   _options[_current]->setSelected(false);
   for (auto& option : _options) {
     option->setVisible(false);
+    option->setHandler([]() {});
   }
 }
 
@@ -113,9 +120,7 @@ void PauseMenuDialog::setOption(int index, bool visible, const string& text, con
 void PauseMenuDialog::show() {
   update();
   setVisible(true);
-
-  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-  controlHints->setVisible(false);
+  _pauseMenu->updateControlHints();
 
   // Set the first visible option as selected.
   for (int i = 0; i < (int) _options.size(); i++) {
@@ -125,6 +130,13 @@ void PauseMenuDialog::show() {
       break;
     }
   }
+}
+
+void PauseMenuDialog::close() {
+  // The handlers may refer to things which don't exist anymore the next time.
+  reset();
+  setVisible(false);
+  _pauseMenu->updateControlHints();
 }
 
 void PauseMenuDialog::showMessage(const string& message) {
@@ -154,6 +166,7 @@ PauseMenuDialog::Option::Option(const string& text, const function<void ()>& han
       _handler{handler} {
   _icon->setAnchorPoint({0, 1});
   _icon->setVisible(false);
+  ax_util::setAliasTexParameters(_icon);
 
   _label->setAnchorPoint({0, 1});
   _label->getFontAtlas()->setAliasTexParameters();

@@ -7,6 +7,7 @@
 #include "map/GameMapManager.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "ui/TextShadow.h"
 #include "util/StringUtil.h"
 
 using namespace std;
@@ -26,6 +27,7 @@ TimeLocationInfo::TimeLocationInfo()
     : _layer{Layer::create()},
       _locationNameLabel{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)} {
   _locationNameLabel->getFontAtlas()->setAliasTexParameters();
+  text_shadow::add(_locationNameLabel);
   _locationNameLabel->setAnchorPoint({1, 0.5});
 
   const float x = ax::Director::getInstance()->getWinSize().width + kOffsetX;

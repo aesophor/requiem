@@ -36,10 +36,13 @@ class TradeWindow : public Window {
 
   inline Mode getMode() const { return _mode; }
   inline bool isFree() const { return _mode != Mode::TRADE; }
+  // Gold, keepsakes and things without a price can be moved for free, but they can't be bought or sold.
+  bool isTradable(const Item* item) const;
   inline Character* getBuyer() const { return _buyer; }
   inline Character* getSeller() const { return _seller; }
 
  private:
+  void updateControlHints() const;
   // Stay on the selected tab if the seller has such items, or else select the first tab with any.
   void selectNonEmptyTab();
 

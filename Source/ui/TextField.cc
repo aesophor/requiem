@@ -2,6 +2,8 @@
 
 #include "TextField.h"
 
+#include <cctype>
+
 #include "Assets.h"
 #include "input/InputManager.h"
 #include "util/KeyCodeUtil.h"
@@ -44,10 +46,26 @@ TextField::TextField(const string& defaultText)
       return;
     }
 
+    if (keyCode == EventKeyboard::KeyCode::KEY_ESCAPE && _onCancel) {
+      // This text field may be destroyed by the callback.
+      const auto onCancel = _onCancel;
+      onCancel();
+      shouldReleaseKey = true;
+      return;
+    }
+
     if (keyCode == EventKeyboard::KeyCode::KEY_BACKSPACE) {
       if (!_buffer.empty()) {
         _buffer.pop_back();
         _label->setString(_buffer + kCursor);
+      }
+      return;
+    }
+
+    if (_maxDigitCount > 0) {
+      const char digit = keycode_util::keyCodeToAscii(keyCode, /*isCapsLocked=*/false, /*isShiftPressed=*/false);
+      if (std::isdigit(static_cast<unsigned char>(digit)) && static_cast<int>(_buffer.size()) < _maxDigitCount) {
+        setString(_buffer + digit);
       }
       return;
     }

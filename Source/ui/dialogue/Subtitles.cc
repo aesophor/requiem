@@ -2,11 +2,13 @@
 
 #include "Subtitles.h"
 
+#include <cmath>
 #include <vector>
 
 #include "Assets.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "util/AxUtil.h"
 #include "util/ds/Algorithm.h"
 
 using namespace std;
@@ -19,7 +21,15 @@ namespace {
 
 constexpr auto kShowCharInterval = .03f;
 constexpr auto kLetterboxHeight = 50;
-constexpr auto kSubtitlesY = 38;
+constexpr auto kSubtitlesY = 26;
+constexpr auto kNextSubtitleIconGap = 12;
+constexpr size_t kMaxSpeakerLength = 20;
+
+// A line begins with its speaker, e.g. "Joanna: Hey.", unless it's a description.
+string getSpeakerOf(const string& line) {
+  const size_t i = line.find(": ");
+  return i != string::npos && i <= kMaxSpeakerLength && line.front() != '(' ? line.substr(0, i) : "";
+}
 
 }  // namespace
 
@@ -44,6 +54,7 @@ Subtitles::Subtitles()
   _lowerLetterbox->setScaleY(kLetterboxHeight);
 
   _nextSubtitleIcon->setVisible(false);
+  ax_util::setAliasTexParameters(_nextSubtitleIcon);
 
   _layer->addChild(_upperLetterbox);
   _layer->addChild(_lowerLetterbox);
@@ -53,6 +64,8 @@ Subtitles::Subtitles()
 }
 
 void Subtitles::update(const float delta) {
+  updateVisibility();
+
   if (!_layer->isVisible() || _label->getString().size()  == _currentSubtitle.text.size()) {
     return;
   }
@@ -63,9 +76,7 @@ void Subtitles::update(const float delta) {
     _timer = 0;
   }
   if (_label->getString().size() == _currentSubtitle.text.size()) {
-    float x = _label->getPositionX() + _label->getContentSize().width / 2;
-    float y = _label->getPositionY();
-    _nextSubtitleIcon->setPosition({x + 25, y});
+    showNextSubtitleIcon();
   }
   _timer += delta;
 }
@@ -100,10 +111,9 @@ void Subtitles::beginSubtitles() {
     return;
   }
 
-  auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
-  hud->getLayer()->setVisible(false);
-
+  _speaker.clear();
   _isOngoing = true;
+  updateVisibility();
   _isTransitioning = true;
   _layer->setVisible(true);
   _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, -kLetterboxHeight}));
@@ -121,6 +131,7 @@ void Subtitles::endSubtitles() {
     return;
   }
 
+  _nextSubtitleIcon->setVisible(false);
   _isTransitioning = true;
   _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, kLetterboxHeight}));
   _lowerLetterbox->runAction(Sequence::createWithTwoActions(
@@ -130,8 +141,7 @@ void Subtitles::endSubtitles() {
       _isTransitioning = false;
       _layer->setVisible(false);
 
-      auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
-      hud->getLayer()->setVisible(true);
+      updateVisibility();
 
       auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();
       auto targetNpc = dialogueMgr->getTargetNpc();
@@ -163,6 +173,7 @@ void Subtitles::reset() {
   _subtitleQueue = {};
   _currentSubtitle.text.clear();
   _label->setString("");
+  _nextSubtitleIcon->setVisible(false);
   _isOngoing = false;
   _isTransitioning = false;
 }
@@ -173,6 +184,31 @@ void Subtitles::finishCurrentSubtitle() {
   }
 
   _label->setString(_currentSubtitle.text);
+  showNextSubtitleIcon();
+}
+
+void Subtitles::showNextSubtitleIcon() {
+  const float x = _label->getPositionX() + _label->getContentSize().width / 2 + kNextSubtitleIconGap;
+  _nextSubtitleIcon->setPosition({std::round(x), _label->getPositionY() - 1});
+  _nextSubtitleIcon->setVisible(true);
+}
+
+void Subtitles::updateVisibility() {
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  const bool isHudVisible = !_isOngoing && scene->getWindowManager()->isEmpty();
+  scene->getHud()->getLayer()->setVisible(isHudVisible);
+  scene->getTimeLocationInfo()->getLayer()->setVisible(isHudVisible);
+
+  // The dialogue menu takes the place of the lower letterbox.
+  auto dialogueMenu = scene->getDialogueManager()->getDialogueMenu();
+  _lowerLetterbox->setVisible(!dialogueMenu->getLayer()->isVisible());
+  dialogueMenu->updateControlHints();
+
+  // The dialogue menu, a window or the pause menu brings its own control hints.
+  auto controlHints = scene->getControlHints();
+  if (_isOngoing && controlHints->getCurrentProfile() == ControlHints::Profile::GAME) {
+    controlHints->setVisible(false);
+  }
 }
 
 void Subtitles::showNextSubtitle() {
@@ -185,6 +221,9 @@ void Subtitles::showNextSubtitle() {
   if (!_subtitleQueue.empty()) {
     _currentSubtitle = _subtitleQueue.front();
     _subtitleQueue.pop();
+    if (const string speaker = getSpeakerOf(_currentSubtitle.text); !speaker.empty()) {
+      _speaker = speaker;
+    }
     _label->setString("");
     _timer = 0;
     return;
@@ -221,6 +260,7 @@ void Subtitles::showNextSubtitle() {
     DialogueListView* dialogueListView = dialogueMenu->getDialogueListView();
     dialogueListView->setObjects<vector>(children);
     dialogueListView->selectFirst();
+    dialogueMenu->setTitle(_speaker);
     dialogueMenu->updatePosition();
     dialogueMenu->getLayer()->setVisible(true);
   }

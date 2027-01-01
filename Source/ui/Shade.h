@@ -3,6 +3,8 @@
 #ifndef REQUIEM_UI_SHADE_H_
 #define REQUIEM_UI_SHADE_H_
 
+#include <string>
+
 #include <axmol.h>
 #include <ui/UIImageView.h>
 
@@ -11,6 +13,9 @@ namespace requiem {
 class Shade final {
  public:
   Shade();
+
+  // Let a line of text appear on top of the shade while it fades in.
+  void showText(const std::string& text);
 
   inline ax::ui::ImageView* getImageView() const { return _imageView; }
 

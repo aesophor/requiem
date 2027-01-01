@@ -20,7 +20,7 @@ namespace requiem {
 namespace {
 
 constexpr int kVisibleItemCount = 5;
-constexpr float kWidth = 289.5f;
+constexpr float kWidth = 290.0f;
 constexpr float kHeight = 120.0f;
 constexpr float kItemGapHeight = 25.0f;
 
@@ -57,6 +57,7 @@ VillagerListView::VillagerListView()
     Widgets& widgets = _widgets[listViewItem.get()];
     for (size_t i = 0; i < widgets.hearts.size(); i++) {
       widgets.hearts[i] = ui::ImageView::create(kHeartEmpty.native());
+      ax_util::setAliasTexParameters(widgets.hearts[i]);
       listViewItem->getLayout()->addChild(widgets.hearts[i]);
       widgets.hearts[i]->setPosition({kHeartsX + kHeartGap * i, kHeartsY});
     }
@@ -114,6 +115,7 @@ void VillagerListView::showMetVillagers() {
 void VillagerListView::updateDesc() {
   const Friendship::Villager* villager = getSelectedObject();
   _descLabel->setString(villager ? generateDesc(*villager) : "Talk to people in Riverside.");
+  _descLabel->setTextColor(villager ? colorscheme::kWhite : colorscheme::kGrey);
 }
 
 string VillagerListView::generateStatus(const Friendship::Villager& villager) {

@@ -35,6 +35,7 @@ class Hud final {
   ax::ui::ImageView* _equippedWeapon{};
   ax::ui::ImageView* _equippedWeaponDescBg{};
   ax::Label* _equippedWeaponDesc{};
+  ax::ui::ImageView* _mealDescBg{};
   ax::ui::ImageView* _mealIcon{};
   ax::Label* _mealName{};
 };

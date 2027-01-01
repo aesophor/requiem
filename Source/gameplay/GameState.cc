@@ -2,6 +2,9 @@
 
 #include "GameState.h"
 
+#include <algorithm>
+#include <initializer_list>
+#include <system_error>
 #include <vector>
 
 #include "character/Npc.h"
@@ -16,16 +19,120 @@ namespace requiem {
 
 namespace {
 
-bool isUsableSave(const rapidjson::Document& json) {
-  if (json.HasParseError() || !json.IsObject()) {
+// Whether json_util::extractJsonObject<T>() is able to read `val`: it asserts that the types match.
+template <typename T>
+bool canExtract(const rapidjson::Value& val) {
+  if constexpr (std::is_same_v<T, bool>) {
+    return val.IsBool();
+  } else if constexpr (std::is_same_v<T, uint64_t>) {
+    return val.IsUint64();
+  } else if constexpr (std::is_same_v<T, int>) {
+    return val.IsInt();
+  } else if constexpr (std::is_same_v<T, float>) {
+    return val.IsNumber();
+  } else if constexpr (std::is_same_v<T, string>) {
+    return val.IsString();
+  } else if constexpr (std::is_same_v<T, rapidjson::Value>) {
+    return val.IsObject();
+  } else if constexpr (json_util::is_pair<T>) {
+    return val.IsArray() && val.Size() == 2 &&
+           canExtract<typename T::first_type>(val[0]) && canExtract<typename T::second_type>(val[1]);
+  } else if constexpr (json_util::is_map<T>) {
+    return val.IsObject() && std::all_of(val.MemberBegin(), val.MemberEnd(), [](const auto& kv) {
+      return canExtract<typename T::key_type>(kv.name) && canExtract<typename T::mapped_type>(kv.value);
+    });
+  } else if constexpr (json_util::is_vector<T>) {
+    return val.IsArray() && std::all_of(val.Begin(), val.End(), canExtract<typename T::value_type>);
+  } else {
+    static_assert(json_util::dependent_false_v<T>, "unsupported type");
+  }
+}
+
+// Whether `obj` has all of these keys, and their values are of type T.
+template <typename T>
+bool hasAll(const rapidjson::Value& obj, initializer_list<const char*> keys) {
+  if (!obj.IsObject()) {
     return false;
   }
-  for (const auto key : {"player", "gameMap", "inGameTime", "roomRentalTracker", "latestNpcDialogueTrees", "hotkeys"}) {
-    if (!json.HasMember(key) || !json[key].IsObject()) {
+  for (const auto key : keys) {
+    const auto it = obj.FindMember(key);
+    if (it == obj.MemberEnd() || !canExtract<T>(it->value)) {
+      VGLOG(LOG_ERR, "Missing or bad value in game save, key: [%s].", key);
       return false;
     }
   }
   return true;
+}
+
+bool isUsableMapFile(const fs::path& tmxMapFilePath) {
+  error_code ec;
+  return tmxMapFilePath.extension() == ".tmx" && fs::is_regular_file(tmxMapFilePath, ec);
+}
+
+bool isUsableInventory(const rapidjson::Value& obj) {
+  return hasAll<map<string, int>>(obj, {"items"}) &&
+         hasAll<vector<vector<string>>>(obj, {"inventory"}) &&
+         hasAll<vector<string>>(obj, {"equipmentSlots"});
+}
+
+bool isUsableGameMapState(const rapidjson::Value& obj) {
+  if (!hasAll<string>(obj, {"tmxTiledMapFilePath"}) ||
+      !hasAll<vector<string>>(obj, {"npcSpawningBlacklist", "activatedTriggers"}) ||
+      !hasAll<map<string, bool>>(obj, {"allPortalStates"}) ||
+      !hasAll<pair<float, float>>(obj, {"playerPos"})) {
+    return false;
+  }
+
+  const char* tmxMapFilePath = obj["tmxTiledMapFilePath"].GetString();
+  if (!isUsableMapFile(tmxMapFilePath)) {
+    VGLOG(LOG_ERR, "No such map: [%s].", tmxMapFilePath);
+    return false;
+  }
+  return true;
+}
+
+bool isUsablePlayerState(const rapidjson::Value& obj) {
+  if (!hasAll<string>(obj, {"name"}) ||
+      !hasAll<int>(obj, {"level", "exp", "fullHealth", "fullStamina", "fullMagicka", "health", "stamina", "magicka",
+                         "strength", "dexterity", "intelligence", "luck", "baseMeleeDamage"}) ||
+      !hasAll<float>(obj, {"moveSpeed", "jumpHeight", "attackForce", "attackTime", "attackRange"}) ||
+      !hasAll<bool>(obj, {"canDoubleJump"}) ||
+      !hasAll<rapidjson::Value>(obj, {"inventory", "skills", "questBook", "party"})) {
+    return false;
+  }
+
+  const auto& party = obj["party"];
+  return isUsableInventory(obj["inventory"]) &&
+         hasAll<vector<string>>(obj["skills"], {"skills"}) &&
+         hasAll<vector<pair<string, int>>>(obj["questBook"], {"inProgress", "completed"}) &&
+         hasAll<vector<string>>(party, {"members"}) &&
+         hasAll<vector<rapidjson::Value>>(party, {"waitingMembersLocationInfo"}) &&
+         std::all_of(party["waitingMembersLocationInfo"].Begin(), party["waitingMembersLocationInfo"].End(),
+                     [](const rapidjson::Value& locInfo) {
+                       return hasAll<string>(locInfo, {"npcJsonFilePath", "tmxMapFilePath"}) &&
+                              hasAll<float>(locInfo, {"x", "y"});
+                     });
+}
+
+// Checks everything that load() can't do without, so that it never stops halfway.
+// What only newer saves have isn't checked here, load() skips those parts that are unusable.
+bool isUsableSave(const rapidjson::Document& json) {
+  return !json.HasParseError() &&
+         hasAll<rapidjson::Value>(json, {"player", "gameMap", "inGameTime", "roomRentalTracker",
+                                         "latestNpcDialogueTrees", "hotkeys"}) &&
+         isUsablePlayerState(json["player"]) &&
+         isUsableGameMapState(json["gameMap"]) &&
+         hasAll<int>(json["inGameTime"], {"hour", "minute", "second"}) &&
+         hasAll<uint64_t>(json["inGameTime"], {"secondsElapsed"}) &&
+         hasAll<vector<InGameTime::DeferredCmd>>(json["inGameTime"], {"deferredCmdsMinHeap"}) &&
+         hasAll<vector<string>>(json["roomRentalTracker"], {"checkedInInns"}) &&
+         hasAll<map<string, string>>(json["latestNpcDialogueTrees"], {"latestNpcDialogueTrees"}) &&
+         hasAll<vector<string>>(json["hotkeys"], {"hotkeys"});
+}
+
+bool isNpcFile(const fs::path& jsonFilePath) {
+  const rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
+  return json.IsObject() && json.HasMember("disposition") && json.HasMember("dialogueTree");
 }
 
 }  // namespace
@@ -78,6 +185,7 @@ bool GameState::load() {
 
   // The player isn't really picking up these items, nor is anybody leaving the party.
   auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
+  notifications->clearHeldMessages();
   notifications->setMuted(true);
   deserializePlayerState(_json["player"].GetObject());
   notifications->setMuted(false);
@@ -203,7 +311,7 @@ rapidjson::Value GameState::serializePlayerState() const {
                               make_pair("attackTime", profile.attackTime),
                               make_pair("attackRange", profile.attackRange),
                               make_pair("baseMeleeDamage", profile.baseMeleeDamage),
-                              make_pair("inventory", serializePlayerInventory()),
+                              make_pair("inventory", serializeInventory(*gmMgr->getPlayer())),
                               make_pair("skills", serializePlayerSkills()),
                               make_pair("questBook", serializePlayerQuestBook()),
                               make_pair("party", serializePlayerParty()));
@@ -250,19 +358,16 @@ void GameState::deserializePlayerState(const rapidjson::Value& obj) const {
   deserializePlayerParty(partyJsonObject);
 }
 
-rapidjson::Value GameState::serializePlayerInventory() const {
-  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
-  auto player = gmMgr->getPlayer();
-
+rapidjson::Value GameState::serializeInventory(const Character& character) const {
   map<string, int> items;
-  for (const auto& [itemJsonFilePath, item] : player->_items) {
+  for (const auto& [itemJsonFilePath, item] : character._items) {
     items.insert(std::make_pair(itemJsonFilePath, item->getAmount()));
   }
 
   vector<vector<string>> inventory(Item::Type::SIZE);
   for (int type = 0; type < Item::Type::SIZE; type++) {
-    inventory[type].reserve(player->_inventory[type].size());
-    for (const auto item : player->_inventory[type]) {
+    inventory[type].reserve(character._inventory[type].size());
+    for (const auto item : character._inventory[type]) {
       inventory[type].push_back(item->getItemProfile().jsonFilePath);
     }
   }
@@ -270,7 +375,7 @@ rapidjson::Value GameState::serializePlayerInventory() const {
   vector<string> equipmentSlots;
   equipmentSlots.reserve(Equipment::Type::SIZE);
   for (int type = 0; type < Equipment::Type::SIZE; type++) {
-    Equipment* equipment = player->_equipmentSlots[type];
+    Equipment* equipment = character._equipmentSlots[type];
     if (equipment) {
       equipmentSlots.push_back(equipment->getItemProfile().jsonFilePath);
     } else {
@@ -288,6 +393,18 @@ void GameState::deserializePlayerInventory(const rapidjson::Value& obj) const {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
 
+  // Unequipping adds the item back to the inventory, which must not
+  // advance the quests of the previous session.
+  player->getQuestBook().reset();
+  for (int type = 0; type < Equipment::Type::SIZE; type++) {
+    player->unequip(static_cast<Equipment::Type>(type), /*audio=*/false);
+  }
+
+  deserializeInventory(obj, *player);
+}
+
+// Replaces everything that `character` has, including what it starts with.
+void GameState::deserializeInventory(const rapidjson::Value& obj, Character& character) const {
   map<string, int> items;
   vector<vector<string>> inventory;
   vector<string> equipmentSlots;
@@ -297,54 +414,53 @@ void GameState::deserializePlayerInventory(const rapidjson::Value& obj) const {
                          make_pair("inventory", &inventory),
                          make_pair("equipmentSlots", &equipmentSlots));
 
-  // Unequipping adds the item back to the inventory, which must not
-  // advance the quests of the previous session.
-  player->getQuestBook().reset();
-  for (int type = 0; type < Equipment::Type::SIZE; type++) {
-    player->unequip(static_cast<Equipment::Type>(type), /*audio=*/false);
+  character._equipmentSlots.fill(nullptr);
+  for (auto& itemsOfType : character._inventory) {
+    itemsOfType.clear();
   }
+  character._items.clear();
 
-  player->_items.clear();
   for (const auto& [itemJsonFilePath, amount] : items) {
     shared_ptr<Item> item = Item::create(itemJsonFilePath);
-    item->setAmount(amount);
-    player->_items.insert(make_pair(itemJsonFilePath, std::move(item)));
-  }
-
-  for (int type = 0; type < Item::Type::SIZE; type++) {
-    player->_inventory[type].clear();
-    // Older saves have fewer types of items.
-    if (type >= static_cast<int>(inventory.size())) {
+    if (!item) {
       continue;
     }
-    for (const auto& itemJsonFilePath : inventory[type]) {
-      auto it = player->_items.find(itemJsonFilePath);
-      if (it == player->_items.end()) {
-        VGLOG(LOG_ERR, "Failed to find [%s] in player's items.", itemJsonFilePath.c_str());
+    item->setAmount(amount);
+    character._items.insert(make_pair(itemJsonFilePath, std::move(item)));
+  }
+
+  // Older saves have fewer types of items.
+  for (const auto& itemsOfType : inventory) {
+    for (const auto& itemJsonFilePath : itemsOfType) {
+      auto it = character._items.find(itemJsonFilePath);
+      if (it == character._items.end()) {
+        VGLOG(LOG_ERR, "Failed to find [%s] in the items of [%s].",
+              itemJsonFilePath.c_str(), character.getCharacterProfile().name.c_str());
         continue;
       }
-      player->_inventory[type].insert(it->second.get());
+      character._inventory[it->second->getItemProfile().itemType].insert(it->second.get());
     }
   }
 
-  for (int type = 0; type < Equipment::Type::SIZE; type++) {
+  const int numSlots = std::min<int>(Equipment::Type::SIZE, equipmentSlots.size());
+  for (int type = 0; type < numSlots; type++) {
     const auto& equipmentJsonFilePath = equipmentSlots[type];
-    if (equipmentJsonFilePath == "") {
-      player->_equipmentSlots[type] = nullptr;
+    if (equipmentJsonFilePath.empty()) {
       continue;
     }
 
-    auto it = player->_items.find(equipmentJsonFilePath);
-    if (it == player->_items.end()) {
-      VGLOG(LOG_ERR, "Failed to find [%s] in player's items.", equipmentJsonFilePath.c_str());
+    auto it = character._items.find(equipmentJsonFilePath);
+    if (it == character._items.end()) {
+      VGLOG(LOG_ERR, "Failed to find [%s] in the items of [%s].",
+            equipmentJsonFilePath.c_str(), character.getCharacterProfile().name.c_str());
       continue;
     }
     auto equipment = dynamic_cast<Equipment*>(it->second.get());
-    if (!equipment) {
-      VGLOG(LOG_ERR, "[%s] is not an equipment.", equipmentJsonFilePath.c_str());
+    if (!equipment || equipment->getEquipmentProfile().equipmentType != type) {
+      VGLOG(LOG_ERR, "[%s] can't be equipped in slot [%d].", equipmentJsonFilePath.c_str(), type);
       continue;
     }
-    player->_equipmentSlots[type] = equipment;
+    character._equipmentSlots[type] = equipment;
   }
 }
 
@@ -353,8 +469,10 @@ rapidjson::Value GameState::serializePlayerSkills() const {
   auto player = gmMgr->getPlayer();
 
   vector<string> skills;
-  for (const auto& [skillJsonFilePath, _] : player->_skills) {
-    skills.push_back(skillJsonFilePath);
+  for (const auto& skillsOfType : player->_skillBook) {  // in the order in which the player sees them
+    for (const auto skill : skillsOfType) {
+      skills.push_back(skill->getSkillProfile().jsonFilePath);
+    }
   }
 
   return json_util::serialize(_allocator, make_pair("skills", skills));
@@ -374,6 +492,9 @@ void GameState::deserializePlayerSkills(const rapidjson::Value& obj) const {
 
   for (const auto& skillJsonFilePath : skills) {
     shared_ptr<Skill> skill = Skill::create(skillJsonFilePath, player);
+    if (!skill) {
+      continue;
+    }
     player->_skills.insert(make_pair(skillJsonFilePath, skill));
     player->_skillBook[skill->getSkillProfile().skillType].insert(skill.get());
   }
@@ -425,7 +546,7 @@ void GameState::deserializePlayerQuestBook(const rapidjson::Value& obj) const {
 
   // Older saves don't have this.
   map<string, map<string, int>> progress;
-  if (obj.HasMember("progress")) {
+  if (obj.HasMember("progress") && canExtract<map<string, map<string, int>>>(obj["progress"])) {
     json_util::deserialize(obj, make_pair("progress", &progress));
   }
 
@@ -448,7 +569,7 @@ void GameState::deserializePlayerQuestBook(const rapidjson::Value& obj) const {
       VGLOG(LOG_ERR, "Failed to load quest [%s] from game save.", questJsonFilePath.c_str());
       continue;
     }
-    quest.value()->_currentStageIdx = stageIdx;
+    quest.value()->_currentStageIdx = std::max(0, stageIdx);
     restoreQuestDesc(*quest.value());
 
     // The quest may have fewer stages than it had when the game was saved.
@@ -492,6 +613,14 @@ rapidjson::Value GameState::serializePlayerParty() const {
       membersToRetainBodyIfKilled.push_back(member->getCharacterProfile().jsonFilePath);
     }
   }
+
+  rapidjson::Value memberInventories(rapidjson::kObjectType);
+  for (const auto& member : player->getParty()->getMembers()) {
+    memberInventories.AddMember(rapidjson::Value{member->getCharacterProfile().jsonFilePath.c_str(), _allocator},
+                                serializeInventory(*member),
+                                _allocator);
+  }
+
   auto alliesJsonObject
     = json_util::makeJsonObject(_allocator, alliesProfilesFilePaths);
 
@@ -517,7 +646,8 @@ rapidjson::Value GameState::serializePlayerParty() const {
   return json_util::serialize(_allocator,
                               make_pair("members", std::move(alliesJsonObject)),
                               make_pair("membersToRetainBodyIfKilled", membersToRetainBodyIfKilled),
-                              make_pair("waitingMembersLocationInfo", std::move(waitingMembersLocationInfos)));
+                              make_pair("waitingMembersLocationInfo", std::move(waitingMembersLocationInfos)),
+                              make_pair("memberInventories", std::move(memberInventories)));
 }
 
 void GameState::deserializePlayerParty(const rapidjson::Value& obj) const {
@@ -529,11 +659,28 @@ void GameState::deserializePlayerParty(const rapidjson::Value& obj) const {
 
   playerParty->dismissAll(/*addToMap=*/false);
   for (const auto& jsonFilePath : alliesProfilesFilePaths) {
+    if (playerParty->hasMember(jsonFilePath) || !isNpcFile(jsonFilePath)) {
+      VGLOG(LOG_ERR, "Failed to load party member [%s] from game save.", jsonFilePath.c_str());
+      continue;
+    }
     playerParty->addMember(std::make_shared<Npc>(jsonFilePath));
   }
 
+  // Older saves don't have this, so the members have what they start with.
+  if (obj.HasMember("memberInventories") && obj["memberInventories"].IsObject()) {
+    for (const auto& [jsonFilePath, inventoryObj] : obj["memberInventories"].GetObject()) {
+      auto member = playerParty->getMember(jsonFilePath.GetString());
+      if (!member || !isUsableInventory(inventoryObj)) {
+        VGLOG(LOG_ERR, "Failed to load the inventory of [%s] from game save.", jsonFilePath.GetString());
+        continue;
+      }
+      deserializeInventory(inventoryObj, *member);
+    }
+  }
+
   // Older saves don't have this.
-  if (obj.HasMember("membersToRetainBodyIfKilled")) {
+  if (obj.HasMember("membersToRetainBodyIfKilled") &&
+      canExtract<vector<string>>(obj["membersToRetainBodyIfKilled"])) {
     list<string> membersToRetainBodyIfKilled;
     json_util::deserialize(obj, make_pair("membersToRetainBodyIfKilled", &membersToRetainBodyIfKilled));
     for (const auto& jsonFilePath : membersToRetainBodyIfKilled) {
@@ -557,6 +704,10 @@ void GameState::deserializePlayerParty(const rapidjson::Value& obj) const {
         make_pair("tmxMapFilePath", &info.tmxMapFilePath),
         make_pair("x", &info.x),
         make_pair("y", &info.y));
+    if (!isUsableMapFile(info.tmxMapFilePath)) {
+      VGLOG(LOG_ERR, "[%s] can't wait in [%s], no such map.", npcJsonFilePath.c_str(), info.tmxMapFilePath.c_str());
+      continue;
+    }
     playerParty->_waitingMembersLocationInfos.insert(make_pair(npcJsonFilePath, info));
   }
 }
@@ -647,7 +798,19 @@ rapidjson::Value GameState::serializeFriendship() const {
 }
 
 void GameState::deserializeFriendship(const rapidjson::Value& obj) const {
-  SceneManager::the().getCurrentScene<GameScene>()->getFriendship()->deserialize(obj);
+  // The rest is checked by Friendship itself.
+  rapidjson::Document usableObj;
+  usableObj.CopyFrom(obj, usableObj.GetAllocator());
+  if (usableObj.HasMember("villagers") && usableObj["villagers"].IsObject()) {
+    for (auto& [id, stateObj] : usableObj["villagers"].GetObject()) {
+      if (stateObj.IsObject() && stateObj.HasMember("givenItems") &&
+          !canExtract<vector<string>>(stateObj["givenItems"])) {
+        VGLOG(LOG_ERR, "Failed to load the gifts given to [%s] from game save.", id.GetString());
+        stateObj.RemoveMember("givenItems");
+      }
+    }
+  }
+  SceneManager::the().getCurrentScene<GameScene>()->getFriendship()->deserialize(usableObj);
 }
 
 rapidjson::Value GameState::serializeHomeStorage() const {
@@ -657,7 +820,16 @@ rapidjson::Value GameState::serializeHomeStorage() const {
 
 void GameState::deserializeHomeStorage(const rapidjson::Value& obj) const {
   auto homeStorage = SceneManager::the().getCurrentScene<GameScene>()->getHomeStorage();
-  homeStorage->setItemAmounts(json_util::extractJsonObject<HomeStorage::ItemAmounts>(obj));
+
+  HomeStorage::ItemAmounts itemAmounts;
+  for (const auto& itemAmount : obj.GetArray()) {
+    if (!canExtract<HomeStorage::ItemAmounts::value_type>(itemAmount)) {
+      VGLOG(LOG_ERR, "Failed to load an item of the home storage from game save.");
+      continue;
+    }
+    itemAmounts.push_back(json_util::extractJsonObject<HomeStorage::ItemAmounts::value_type>(itemAmount));
+  }
+  homeStorage->setItemAmounts(itemAmounts);
 }
 
 rapidjson::Value GameState::serializeMeal() const {
@@ -709,6 +881,11 @@ void GameState::deserializeHomeDecor(const rapidjson::Value& obj) const {
 
   vector<HomeDecor::Piece> pieces;
   for (const auto& pieceObj : obj["pieces"].GetArray()) {
+    if (!hasAll<string>(pieceObj, {"item"}) || !hasAll<float>(pieceObj, {"x", "y"}) ||
+        !hasAll<bool>(pieceObj, {"isFlipped"})) {
+      VGLOG(LOG_ERR, "Failed to load a piece of furniture from game save.");
+      continue;
+    }
     HomeDecor::Piece piece;
     json_util::deserialize(pieceObj,
                            make_pair("item", &piece.itemJsonFilePath),
@@ -750,7 +927,8 @@ void GameState::deserializeHotkeys(const rapidjson::Value& obj) const {
   vector<string> hotkeys(hotkeyMgr->_hotkeys.size());
   json_util::deserialize(obj, make_pair("hotkeys", &hotkeys));
 
-  for (int i = 0; i < static_cast<int>(hotkeys.size()); i++) {
+  const int numHotkeys = std::min(hotkeys.size(), hotkeyMgr->_hotkeys.size());
+  for (int i = 0; i < numHotkeys; i++) {
     const string& jsonFilePath = hotkeys[i];
     auto skill = player->getSkill(jsonFilePath);
     if (!skill) {
