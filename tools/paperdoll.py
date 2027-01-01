@@ -6,8 +6,9 @@ Needs python3 and Pillow. All the art, masks and recipes live in Resources/, thi
   paperdoll.py segment <c> [--anims a,b]      region masks for every frame (heuristics, then the overrides)
   paperdoll.py anchors <c>                    print the weapon and head anchors of every frame (after overrides)
   paperdoll.py build [<c>] [--items a,b]      base.png, the default pieces and every item's layers
-  paperdoll.py verify <c>                     base + default pieces == spritesheet.png, every item has an up-to-date
-                                              layer of the right size, and the colours that a recipe does not recolour
+  paperdoll.py verify <c>                     base + default pieces == spritesheet.png; masks, body and items are up to
+                                              date; every item has a recipe for this character and every layer and
+                                              item file an item; notes: colours that a recipe does not recolour
   paperdoll.py sheet <c> -o out.png [--items a,b] [--anims a,b] [--zoom 4] [--pairs]
   paperdoll.py sheet <c> -o folder --all-items [...]              one picture per item
   paperdoll.py masks <c> -o out.png [--anims a,b] [--zoom 4]      colour-coded regions next to the frames
@@ -25,7 +26,8 @@ Files of a character, in Texture/character/<c>/paperdoll/src/ (<anim> is without
                            dark (20): pixels below this brightness are outline or black cloth; 0 = there is no outline,
                            ops: overrides for every frame, smooth: false, flash (0.45), weaponMin (6), learnWeapon: see
                            segment, templates: see find_templates, torsoHalf (5), headHeight (14)
-  items/<item>.json        what is different on this character: laid over the recipe of the item, see load_recipe
+  items/<item>.json        what is different on this character: laid over the recipe of the item, see load_recipe. If there
+                           is a folder items/, it needs a file for every item, see lacks_own
   overrides/<anim>.json    {"<n>": [op, ...]}, applied in order after the heuristics, so segment never loses them;
                            "*" holds ops for all frames of the animation, applied first
   anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}, "torso": {...}, "cape": {...}}}, replaces the detected values key by key
@@ -413,7 +415,8 @@ def apply_overrides(fr, lab, resolve):
                 lab[q] = to
 
 
-def segment(char, frames):
+def find_regions(char, frames):
+    """{frame: (Frame, labels)} from the heuristics and the overrides"""
     done, exemplars = {}, None
 
     def resolve(key):
@@ -434,13 +437,21 @@ def segment(char, frames):
             for r in table:
                 table[r].setdefault(patch(fr, x, y, r), Counter())[l] += 1
     exemplars = table if done else None
-    for key in frames:
-        fr, lab = resolve(key)
-        img = Image.new('P', (fr.w, fr.h), 0)
-        img.putpalette([v for c in LABEL_RGB for v in c])
-        p = img.load()
-        for q, l in lab.items():
-            p[q] = l
+    return {key: resolve(key) for key in frames}
+
+
+def mask_image(fr, lab):
+    img = Image.new('P', (fr.w, fr.h), 0)
+    img.putpalette([v for c in LABEL_RGB for v in c])
+    p = img.load()
+    for q, l in lab.items():
+        p[q] = l
+    return img
+
+
+def segment(char, frames):
+    for key, (fr, lab) in find_regions(char, frames).items():
+        img = mask_image(fr, lab)
         path = char.mask_path(key)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         img.save(path, transparency=0)
@@ -469,7 +480,8 @@ def find_anchors(fr, lab):
     "plain": true gives the armor one dark tone there (an elbow behind the head, for example).
     Without neck and waist all of the coat is calm cloth: right for small visible bits.
     cape: for capes that are drawings, see draw_cape.
-    tint: "#rrggbb": every item has only this colour in the frame, for a white flash or a silhouette."""
+    tint: "#rrggbb": every item has only this colour in the frame, for a white flash or a silhouette.
+    null instead of any of these takes the detected one away: no weapon or no hat in this frame."""
     out = {}
     wp = [q for q in lab if lab[q] == WEAPON]
     if wp:
@@ -572,22 +584,27 @@ def same_torso(char, v):
     return out
 
 
+def lay_anchors(char, out, own):
+    """Lays the anchors of a frame that are set by hand (own) over out, key by key; null takes one away."""
+    for k, v in own.items():
+        if k == 'glow':
+            continue
+        if k == 'torso' and v and 'like' in v:
+            v = same_torso(char, v)
+        if v is None:
+            out.pop(k, None)
+        elif k == 'tint':
+            out[k] = v
+        else:
+            out[k] = {**out.get(k, {}), **v}
+    return out
+
+
 def anchors(fr, lab):
     out = find_anchors(fr, lab)
     for k, v in find_templates(fr).items():
         out[k] = {**out.get(k, {}), **v}
-    for k, v in fr.char.overrides(fr.key, 'anchors').items():
-        if k == 'torso' and v and 'like' in v:
-            v = same_torso(fr.char, v)
-        if k == 'glow':
-            continue
-        if k == 'tint':
-            out[k] = v
-        elif v is None:
-            out.pop(k, None)
-        else:
-            out[k] = {**out.get(k, {}), **v}
-    return out
+    return lay_anchors(fr.char, out, fr.char.overrides(fr.key, 'anchors'))
 
 
 # ---------------------------------------------------------------- glowing frames
@@ -595,6 +612,7 @@ def anchors(fr, lab):
 class Glow:
     """A frame that shows another frame (the shape) with a glow around it, faded to white, as a white silhouette or as
     an empty outline. Its gear is drawn as in the shape, in the same tone, and the glow goes around what is really worn.
+    Next to "glow" the frame may have weapon, head, torso, cape and tint of its own: they are laid over those of the shape.
     In the anchors of the frame: "glow": {"shape": number of a frame of the same animation, or "<anim>/<n>"; it gives the
       masks and anchors. "own" = the frame itself without its fx pixels, for a frame that has a glow of its own and no
       copy without it: label the glow as fx. Such a frame can be the shape of other frames too,
@@ -1216,6 +1234,8 @@ def check_recipe(path, r):
         if not d.get('frames') or 'colors' not in r:
             bad('patches: every entry needs "frames", and the recipe needs "colors"')
         drawing({**d, 'rows': [row.replace('x', '.') for row in d.get('rows', [])]}, 'patches: ')
+    if r.get('outline') == 'none' and r['slot'] != 'weapon':
+        bad('"outline": "none" is only for weapons. Without "outline" the outline stays as painted')
     for k in ('map', 'fill', 'shade', 'light', 'outline', 'bands', 'gripColors', 'colors'):
         if k in r and not (k == 'outline' and r[k] == 'none'):
             colours(r[k], k)
@@ -1272,29 +1292,52 @@ def merge(recipe, more):
     """Keys of more replace those of the recipe. null removes a key, and "+key": {...} only adds to what is there."""
     out = dict(recipe)
     for k, v in more.items():
-        if k.startswith('+'):
+        if k.startswith('+') and v is not None:
             old = out.get(k[1:])
             out[k[1:]] = old + v if isinstance(v, list) and isinstance(old, list) else \
-                merge(old, v) if isinstance(v, dict) and isinstance(old, dict) else v
+                merge(old if isinstance(old, dict) else {}, v) if isinstance(v, dict) else v
         elif v is None:
-            out.pop(k, None)
+            out.pop(k.lstrip('+'), None)
         else:
             out[k] = v
     return out
 
 
+def own_file(char, item):
+    return os.path.join(char.src, 'items', item + '.json')
+
+
+def lacks_own(char, item):
+    """The shared recipes have the palette letters and the sizes of one character. One with a folder src/items/ needs a
+    file of its own there for every item, or it would get a hat of the wrong size and colours that do nothing."""
+    return os.path.isdir(os.path.join(char.src, 'items')) and not os.path.exists(own_file(char, item)) \
+        and os.path.exists(os.path.join(ITEMS, item, 'paperdoll.json'))
+
+
+def how_to_own(char, item):
+    return f'write {os.path.relpath(own_file(char, item), ROOT)} ({{"default": true}} if {char.name} wears it already)'
+
+
 def load_recipe(name, char):
     """The recipe of an item as it is for this character. On top of Texture/item/equipment/<item>/paperdoll.json come its
     "characters": {"<c>": {...}} and then Texture/character/<c>/paperdoll/src/items/<item>.json, see merge().
+    With such a file the "anchors", "patches" and "plates.touch" of the shared recipe don't count: they name the frames
+    and pixels of another character.
     {"default": true} in there: the item looks like the piece that the character has on anyway, so it gets no layer."""
     path = name if name.endswith('.json') else os.path.join(ITEMS, name, 'paperdoll.json')
     r = load_json(path)
     if r is None:
         sys.exit(f'no recipe: {path}')
+    own = own_file(char, os.path.basename(name)[:-5] if name.endswith('.json') else name)
+    has_own = os.path.exists(own) and not os.path.samefile(own, path)
+    if has_own:
+        for k in ('anchors', 'patches'):
+            r.pop(k, None)
+        if r.get('plates'):
+            r['plates'].pop('touch', None)
     # A recipe may have different values for one character.
     r = merge(r, r.get('characters', {}).get(char.name, {}))
-    own = os.path.join(char.src, 'items', (os.path.basename(name)[:-5] if name.endswith('.json') else name) + '.json')
-    if os.path.exists(own) and not os.path.samefile(own, path):
+    if has_own:
         path, r = own, merge(r, load_json(own))
     check_recipe(path, r)
     return r
@@ -1331,19 +1374,18 @@ def item_layers(char, recipe, work, lost=None):
         return front, back
     drawn = 'back' in recipe or 'front' in recipe
     for key, (fr, lab, anch, px, ulab) in work.items():
-        pts, under = {}, {}
+        pts, under, w = {}, {}, None
         glow = anch.get('glow')
         own = recipe.get('anchors', {})
         own = own.get(f'{key[0]}/{key[1]}') or (own.get(glow.shape if '/' in str(glow.shape) else f'{key[0]}/{glow.shape}') if glow else None) or {}
         if slot == 'weapon':
             w = anch.get('weapon')
+            if w:
+                w = {**w, **own}
+                baked = {q: fr.px[q] for q in lab if lab[q] == WEAPON}
             if not w:
-                if glow:
-                    put(char, bp, key, glow.around(slot, {}))
-                continue
-            w = {**w, **own}
-            baked = {q: fr.px[q] for q in lab if lab[q] == WEAPON}
-            if recipe.get('baked'):
+                pass
+            elif recipe.get('baked'):
                 colors = color_map(char, recipe)
                 pts = {q: colors.get(c[:3], c[:3]) + (c[3],) for q, c in baked.items()}
                 # Optional other colours for the guard, by palette letter.
@@ -1360,15 +1402,12 @@ def item_layers(char, recipe, work, lost=None):
                 if to_back:
                     pts, under = {}, pts
         elif slot == 'headgear':
-            h = {**anch.get('head', {}), **own}
-            if not h or h.get('hidden'):
-                if glow:
-                    put(char, bp, key, glow.around(slot, {}))
-                continue
-            # Hands in front of the face stay in front of the hat.
-            hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
-            pts = {q: c for q, c in draw_headgear(h, recipe).items()
-                   if ulab.get(q) not in hide and q[1] <= h.get('floor', 9999)}
+            h = {**anch['head'], **own} if anch.get('head') else None
+            if h and not h.get('hidden'):
+                # Hands in front of the face stay in front of the hat.
+                hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
+                pts = {q: c for q, c in draw_headgear(h, recipe).items()
+                       if ulab.get(q) not in hide and q[1] <= h.get('floor', 9999)}
         else:
             pts = {} if glow and glow.plain or not recipe.get('own', True) else \
                 recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'), anch.get('torso'))
@@ -1398,7 +1437,7 @@ def item_layers(char, recipe, work, lost=None):
                 # The painted ring would show as a line between the body and the cape.
                 pts = {**{q: c for q, c in under.items() if q in glow.painted}, **pts}
             pts, under = glow.tone(pts), {**rim, **glow.tone(under)}
-            if glow.strict and slot == 'weapon' and recipe.get('baked'):
+            if glow.strict and w and recipe.get('baked'):
                 # Where the glow of this frame is painted on the edge of the weapon itself, it stays.
                 edge = {q: glow.px.get(q) for q in lab if lab[q] == WEAPON
                         and (glow.hollow or q not in glow.px or glow.px[q] in glow.colors)}
@@ -1428,25 +1467,22 @@ def prepare(char, frames=None):
         return fr, lab, anch, px, ulab
 
     def is_own(key):
-        return (char.overrides(key, 'anchors') or {}).get('glow', {}).get('shape') == 'own'
+        return (char.overrides(key, 'anchors').get('glow') or {}).get('shape') == 'own'
 
     work, shapes = {}, {}
     for key in frames or char.frames:
         own = char.overrides(key, 'anchors')
-        if 'glow' not in own:
+        if not own.get('glow'):
             work[key] = look(key)
             continue
         a, _, n = str(own['glow']['shape']).rpartition('/')
         shape = key if is_own(key) else (a or key[0], int(n))
-        if shape not in char.cuts or 'glow' in char.overrides(shape, 'anchors') and not is_own(shape):
+        if shape not in char.cuts or char.overrides(shape, 'anchors').get('glow') and not is_own(shape):
             sys.exit(f'{key[0]}/{key[1]}: the shape of the glow must be a frame without a glow, or with the shape "own"')
         if shape not in shapes:
             shapes[shape] = look(shape)
         fr, lab, anch, px, ulab = shapes[shape]
-        anch = {**anch, 'glow': Glow(Frame(char, key), own['glow'], lab, ulab)}
-        for k in ('weapon', 'head'):
-            if k in own:
-                anch[k] = own[k] and {**anch.get(k, {}), **own[k]}
+        anch = {**lay_anchors(char, dict(anch), own), 'glow': Glow(Frame(char, key), own['glow'], lab, ulab)}
         work[key] = (fr, lab, anch, px, ulab)
     return work
 
@@ -1494,12 +1530,21 @@ def all_items():
     return sorted(d for d in os.listdir(ITEMS) if os.path.exists(os.path.join(ITEMS, d, 'paperdoll.json')))
 
 
+def paperdolls():
+    """The names of all characters that have a config.json"""
+    base = os.path.join(ROOT, 'character')
+    return sorted(c for c in os.listdir(base) if os.path.exists(os.path.join(base, c, 'paperdoll', 'src', 'config.json')))
+
+
 def build(char, items):
     work = prepare(char)
     if items is None:
         for name, img in char_layers(char, work).items():
             save(img, os.path.join(char.out, name + '.png'))
     for item in items if items is not None else all_items():
+        if lacks_own(char, item):
+            print(f'SKIPPED {item}: {char.name} has no recipe for it: {how_to_own(char, item)}')
+            continue
         lost = Counter()
         front, back = item_layers(char, load_recipe(item, char), work, lost)
         if lost:
@@ -1525,6 +1570,11 @@ def composite(size, base, pieces):
 
 def load_layer(path):
     return Image.open(path).convert('RGBA') if os.path.exists(path) else None
+
+
+def same_mask(path, img):
+    old = Image.open(path)
+    return old.mode == img.mode and old.size == img.size and old.tobytes() == img.tobytes()
 
 
 def default_pieces(char):
@@ -1559,9 +1609,38 @@ def verify(char):
         if bad:
             error(f'{key[0]}/{key[1]}: base + default pieces differ from the sheet in {len(bad)} pixels, '
                   f'first at {bad[0]}')
+    old = [key for key, (fr, lab) in find_regions(char, char.frames).items()
+           if not os.path.exists(char.mask_path(key)) or not same_mask(char.mask_path(key), mask_image(fr, lab))]
+    if old:
+        error(f'{len(old)} masks are out of date or missing, first {old[0][0]}/{old[0][1]}: run segment {char.name}, then build')
+    if any(not os.path.exists(char.mask_path(key)) for key in old):
+        return errors
     work = prepare(char)
-    for item in all_items():
+    fresh = char_layers(char, work)
+    for file in sorted(f[:-4] for f in os.listdir(char.out) if f.endswith('.png')):
+        if file not in fresh:
+            error(f'{char.out}/{file}.png: the tool makes no such layer: delete it')
+    for name, img in fresh.items():
+        on_disk = load_layer(os.path.join(char.out, name + '.png'))
+        if (on_disk.tobytes() if on_disk else None) != (img.tobytes() if img.getbbox() else None):
+            error(f'{char.name}: {name}.png is out of date: run build {char.name}')
+    recipes = all_items()
+    for item in sorted(set(os.listdir(ITEMS)) - set(recipes)):
+        for file in (char.name + '.png', char.name + '_back.png'):
+            if os.path.exists(os.path.join(ITEMS, item, 'paperdoll', file)):
+                error(f'{item}: paperdoll/{file} has no recipe (paperdoll.json): delete the layer or write one')
+    folder = os.path.join(char.src, 'items')
+    for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if file.endswith('.json') and file[:-5] not in recipes:
+            error(f'{os.path.join(folder, file)}: there is no item with a recipe of this name')
+    for item in recipes:
+        if lacks_own(char, item):
+            error(f'{item}: {char.name} has no recipe for it: {how_to_own(char, item)}')
+            continue
         recipe = load_recipe(item, char)
+        unknown = {ch for k in recipe.get('map', {}) if k[0] != '#' for ch in k if ch not in char.color}
+        if unknown and not recipe.get('default'):
+            error(f'{item}: "map" uses {"".join(sorted(unknown))!r}, which the palette of {char.name} does not have')
         built = []
         for suffix in ('', '_back'):
             path = os.path.join(ITEMS, item, 'paperdoll', char.name + suffix + '.png')
@@ -1632,6 +1711,9 @@ def review(char, items, frames, zoom, out, pairs, work=None):
     own = char_layers(char, work)
     pieces = {s: (own[s], own.get(s + '_back')) for s in FRONT_ORDER}
     for item in items:
+        if lacks_own(char, item):
+            print(f'SKIPPED {item}: {char.name} has no recipe for it: {how_to_own(char, item)}')
+            continue
         recipe = load_recipe(item, char)
         if recipe.get('default'):
             continue
@@ -1733,7 +1815,8 @@ def init(name):
     for c, n in count.most_common():
         cls, ch = ('outline', '#') if c == (0, 0, 0) else ('other', next(letters))
         lines.append(f'  "#{c[0]:02x}{c[1]:02x}{c[2]:02x}": ["{ch}", "{cls}"]')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # With this folder, build asks for a recipe of this character's own for every item, see lacks_own.
+    os.makedirs(os.path.join(os.path.dirname(path), 'items'), exist_ok=True)
     with open(path, 'w') as f:
         f.write('{\n "weaponLength": 32,\n "shin": 18,\n "trusted": [],\n "palette": {\n' + ',\n'.join(lines) + '\n }\n}\n')
     print('wrote', path)
@@ -1745,6 +1828,9 @@ def new_item(char, item, slot, like):
     path = os.path.join(ITEMS, item, 'paperdoll.json')
     if os.path.exists(path):
         sys.exit(f'{path} exists already')
+    if os.path.isdir(os.path.join(char.src, 'items')):
+        sys.exit(f'{char.name} has recipes of its own in src/items/. Make the shared one with a character that has none '
+                 f'(sorin), then {how_to_own(char, item)}')
     if not os.path.isdir(os.path.dirname(path)):
         sys.exit(f'{os.path.dirname(path)} is missing: make the item and its icon.png first')
     if like:
@@ -1772,6 +1858,10 @@ def new_item(char, item, slot, like):
         json.dump(recipe, f, indent=1)
         f.write('\n')
     print('wrote', path)
+    for name in paperdolls():
+        other = Character(name)
+        if lacks_own(other, item):
+            print(f'{name} needs its own version, build skips it until then: {how_to_own(other, item)}')
 
 
 def mask_sheet(char, frames, zoom, out):
@@ -1824,10 +1914,8 @@ def main():
     a = ap.parse_args()
     items = [i for i in a.items.split(',') if i] if a.items else None
     if a.command == 'build' and not a.character:
-        base = os.path.join(ROOT, 'character')
-        for c in sorted(os.listdir(base)):
-            if os.path.exists(os.path.join(base, c, 'paperdoll', 'src', 'config.json')):
-                build(Character(c), items)
+        for c in paperdolls():
+            build(Character(c), items)
         return 0
     if not a.character:
         ap.error('which character?')
@@ -1858,6 +1946,9 @@ def main():
     elif a.command == 'sheet' and a.all_items:
         work = prepare(char, frames)
         for item in all_items():
+            if lacks_own(char, item):
+                print(f'SKIPPED {item}: {char.name} has no recipe for it: {how_to_own(char, item)}')
+                continue
             review(char, [item], frames, a.zoom, os.path.join(a.out, item + '.png'), a.pairs, work)
     elif a.command == 'sheet':
         review(char, items or [], frames, a.zoom, a.out, a.pairs)

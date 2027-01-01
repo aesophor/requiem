@@ -1049,18 +1049,19 @@ def check_quests(data, report):
             report.warning(res(path), "nothing starts this quest")
 
 
+def png_size(path):
+    with open(path, "rb") as f:
+        header = f.read(24)
+    if header[:8] != b"\x89PNG\r\n\x1a\n" or len(header) < 24:
+        return None
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
 def check_furniture(data, report):
     """See Source/item/Furniture.cc."""
     required = {"textureResDirPath": str, "itemType": int, "name": str, "desc": str, "price": int,
                 "placement": str, "isFixed": bool, "interactCmds": list, "interactHint": str}
     furniture_type = 3  # Item::Type::FURNITURE
-
-    def png_size(path):
-        with open(path, "rb") as f:
-            header = f.read(24)
-        if header[:8] != b"\x89PNG\r\n\x1a\n" or len(header) < 24:
-            return None
-        return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
 
     for file, item in data.jsons.items():
         # The game picks the class of an item by this word in its path.
@@ -1124,6 +1125,52 @@ def check_default_equipment(data, report):
                 report.error(name, "defaultEquipment: %s and %s need the same slot" % (worn[slot], path))
             else:
                 worn[slot] = path
+
+
+def check_paperdolls(data, report):
+    """The layers of visible equipment, see Source/character/Paperdoll.cc. `tools/paperdoll.py verify` checks the pixels."""
+    def check_size(layer, character):
+        size = png_size(os.path.join(data.res, layer))
+        expected = sheets.get(character)
+        if not size:
+            report.error(res(layer), "isn't a PNG image (not drawn)")
+        elif expected and size != expected:
+            report.error(res(layer), "is %dx%d, but the spritesheet of %s is %dx%d (not drawn)"
+                         % (size + (character,) + expected))
+
+    characters = {p.split("/")[2] for p in data.paths if re.fullmatch(r"Texture/character/[^/]+/spritesheet\.(png|plist)", p)}
+    layers = defaultdict(list)
+    for path in data._find("Texture/character", ".png"):
+        match = re.fullmatch(r"Texture/character/([^/]+)/paperdoll/([^/]+)\.png", path)
+        if match:
+            layers[match[1]].append(path)
+
+    sheets = {}
+    for character, paths in sorted(layers.items()):
+        folder = "Texture/character/" + character
+        if folder + "/paperdoll/base.png" not in data.paths:
+            report.error(res(folder + "/paperdoll"), "has layers but no base.png (never drawn)")
+        for name in ("spritesheet.png", "spritesheet.plist"):
+            if "%s/%s" % (folder, name) not in data.paths:
+                report.error(res(folder), "has a paperdoll but no %s" % name)
+        if folder + "/spritesheet.png" in data.paths:
+            sheets[character] = png_size(os.path.join(data.res, folder, "spritesheet.png"))
+        for path in paths:
+            check_size(path, character)
+
+    for path in data._find("Texture/item/equipment", ".png"):
+        match = re.fullmatch(r"Texture/item/equipment/[^/]+/paperdoll/([^/]+)\.png", path)
+        if not match:
+            continue
+        character = match[1]
+        if character not in characters and character not in layers:
+            character = re.sub(r"_back$", "", character)
+        if character not in characters and character not in layers:
+            report.error(res(path), "there is no character %s in Texture/character/ (never drawn)" % quote(character))
+        elif "Texture/character/%s/paperdoll/base.png" % character not in data.paths:
+            report.error(res(path), "%s has no paperdoll/base.png (never drawn)" % character)
+        else:
+            check_size(path, character)
 
 
 def check_home(data, report):
@@ -1220,6 +1267,7 @@ CHECKS = [
     ("Quests", check_quests),
     ("Furniture", check_furniture),
     ("Default equipment", check_default_equipment),
+    ("Paperdolls", check_paperdolls),
     ("Home", check_home),
     ("Old names", check_old_names),
     ("Gender hints", check_gender),
