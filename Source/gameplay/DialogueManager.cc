@@ -2,6 +2,9 @@
 
 #include "DialogueManager.h"
 
+#include "scene/GameScene.h"
+#include "scene/SceneManager.h"
+
 using namespace std;
 USING_NS_AX;
 
@@ -17,6 +20,30 @@ DialogueManager::DialogueManager()
 
 void DialogueManager::update(const float delta) {
   _subtitles->update(delta);
+}
+
+void DialogueManager::endWithReply(const string& line) {
+  if (!_targetNpc) {
+    return;
+  }
+  _dialogueMenu->getLayer()->setVisible(false);
+  setCurrentDialogue(_targetNpc->getDialogueTree().createReplyNode(line));
+  _subtitles->addSubtitle(line);
+  _subtitles->showNextSubtitle();
+}
+
+void DialogueManager::reset() {
+  _targetNpc = nullptr;
+  if (!_subtitles->isOngoing()) {
+    return;
+  }
+
+  _subtitles->reset();
+  _dialogueMenu->getLayer()->setVisible(false);
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  scene->getHud()->getLayer()->setVisible(true);
+  scene->getControlHints()->setVisible(true);
 }
 
 void DialogueManager::handleInput() {

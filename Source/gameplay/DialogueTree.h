@@ -9,6 +9,8 @@
 #include <memory>
 #include <unordered_map>
 
+#include <rapidjson/document.h>
+
 #include "Importable.h"
 
 namespace requiem {
@@ -22,8 +24,9 @@ class DialogueTree : public Importable {
   }
   DialogueTree(const DialogueTree&) = delete;
   DialogueTree& operator=(const DialogueTree&) = delete;
-  DialogueTree(DialogueTree&& other) noexcept;
-  DialogueTree& operator=(DialogueTree&& other) noexcept;
+  // Every node points back to its tree, so a tree must stay where it is.
+  DialogueTree(DialogueTree&&) = delete;
+  DialogueTree& operator=(DialogueTree&&) = delete;
 
   virtual ~DialogueTree() override = default;
 
@@ -44,15 +47,23 @@ class DialogueTree : public Importable {
     inline const std::vector<std::string>& getLines() const { return _lines; }
     inline const std::vector<std::string>& getCmds() const { return _cmds; }
     inline const std::string& getChildrenRef() const { return _childrenRef; }
+    inline const std::string& getCondition() const { return _condition; }
+
+    // Only return the nodes whose condition currently holds.
     std::vector<Node*> getChildren() const;
     std::vector<Node*> getChildrenOnExecFail() const;
 
    private:
+    // The node which keeps the children of this node. See the comment below.
+    const Node* getChildrenOwner() const;
+
     DialogueTree* _tree;
 
     std::string _nodeName;  // only required when `childrenRef` exists. See comment below.
     std::vector<std::string> _lines;
     std::vector<std::string> _cmds;  // the command to execute after all lines are shown.
+
+    std::string _condition;  // this node is only available if this holds (optional). See StoryFlags.h
 
     // We have two (mutually exclusive) methods for keeping children:
     //
@@ -68,15 +79,31 @@ class DialogueTree : public Importable {
 
   virtual void import(const std::filesystem::path& jsonFilePath) override;  // Importable
 
+  // What the owner says first. It may be different every day, but it stays the same within a day.
+  const std::vector<std::string>& getGreetingLines() const;
+  // A node with a single line, which ends the dialogue. It's valid until the next call.
+  DialogueTree::Node* createReplyNode(const std::string& line);
+
   void clear();
   DialogueTree::Node* getNode(const std::string& nodeName) const;
   inline bool isEmpty() const { return !_rootNode; }
   inline DialogueTree::Node* getRootNode() const { return _rootNode.get(); }
   inline DialogueTree::Node* getCurrentNode() const { return _currentNode; }
   inline void setCurrentNode(DialogueTree::Node* node) { _currentNode = node; }
+  inline bool isGiftNode(const DialogueTree::Node* node) const { return node && node == _giftNode; }
   inline void resetCurrentNode() { _currentNode = _rootNode.get(); }
 
  private:
+  // An alternative to the lines of the root node.
+  struct Greeting final {
+    std::string condition;  // see StoryFlags.h
+    std::vector<std::string> lines;
+    int priority{};
+  };
+
+  void importGreetings(const rapidjson::Value& json);
+  void addGiftDialogue();
+  void insertBeforeLeave(std::unique_ptr<Node> node);
   void addAllyDialogueToRootNode();
   void addTradingDialogue();
 
@@ -84,10 +111,13 @@ class DialogueTree : public Importable {
   std::unordered_map<std::string, DialogueTree::Node*> _nodes;
   std::unique_ptr<DialogueTree::Node> _rootNode;
   DialogueTree::Node* _currentNode{};
+  std::vector<Greeting> _greetings;
+  std::unique_ptr<DialogueTree::Node> _replyNode;
 
   DialogueTree::Node* _toggleJoinPartyNode{};
   DialogueTree::Node* _toggleWaitNode{};
   DialogueTree::Node* _tradeNode{};
+  DialogueTree::Node* _giftNode{};
 
   bool _isQuestDialogueTree{};
   Npc* _owner{};

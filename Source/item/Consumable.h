@@ -7,6 +7,7 @@
 
 #include <axmol.h>
 
+#include "gameplay/StatBonus.h"
 #include "item/Item.h"
 #include "input/Keybindable.h"
 
@@ -46,6 +47,9 @@ class Consumable : public Item, public Keybindable {
   virtual void setHotkey(ax::EventKeyboard::KeyCode hotkey) override;  // Keybindable
 
   Consumable::Profile& getConsumableProfile() { return _consumableProfile; }
+
+  // Lasts until the consumer sleeps, see Character::setMeal().
+  StatBonus getStatBonus() const;
 
  protected:
   Consumable::Profile _consumableProfile;

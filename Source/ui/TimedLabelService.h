@@ -33,6 +33,8 @@ class TimedLabelService {
 
   void update(const float delta);
   void show(const std::string& message);
+  // While muted, show() does nothing.
+  inline void setMuted(const bool muted) { _isMuted = muted; }
   inline ax::Layer* getLayer() const { return _layer; }
 
  protected:
@@ -47,6 +49,8 @@ class TimedLabelService {
  
   ax::Layer* _layer;
   std::deque<TimedLabelService::TimedLabel> _labelQueue;
+
+  bool _isMuted{};
 
   const float _kStartingX;
   const float _kStartingY;

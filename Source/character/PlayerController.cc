@@ -40,19 +40,26 @@ void PlayerController::handleInput() {
     Interactable* i = _player.getInRangeInteractables().front();
     _player.getInRangeInteractables().pop_front();
     _player.getInRangeInteractables().emplace_back(i);
-    
-    i->hideHintUI();
-    _player.getInRangeInteractables().front()->showHintUI();
+
+    _player.updateInteractableHint();
     return;
   }
 
   if (_player.getInRangeInteractables().size() && IS_KEY_JUST_PRESSED(kInteractKey)) {
-    _player.interact(*(_player.getInRangeInteractables().begin()));
+    if (auto interactable = _player.getAvailableInteractable()) {
+      _player.interact(interactable);
+    }
     return;
   }
 
   if (_player.getPortal() && IS_KEY_JUST_PRESSED(kUsePortalKey)) {
     _player.interact(_player.getPortal());
+    return;
+  }
+
+  auto homeDecor = SceneManager::the().getCurrentScene<GameScene>()->getHomeDecor();
+  if (homeDecor->isAtHome() && IS_KEY_JUST_PRESSED(HomeDecor::kDecorateKey)) {
+    homeDecor->startDecorating();
     return;
   }
 

@@ -22,6 +22,7 @@
 #include "Importable.h"
 #include "Interactable.h"
 #include "character/Party.h"
+#include "gameplay/StatBonus.h"
 #include "item/Item.h"
 #include "item/Equipment.h"
 #include "item/Consumable.h"
@@ -113,6 +114,12 @@ class Character : public DynamicActor, public Importable {
     int dexterity;
     int intelligence;
     int luck;
+    // The stats in the json file. Only the points above these have an effect,
+    // so that a character who has never grown stronger fights as its json says.
+    int initialStrength;
+    int initialDexterity;
+    int initialIntelligence;
+    int initialLuck;
 
     int bodyWidth;
     int bodyHeight;
@@ -129,6 +136,14 @@ class Character : public DynamicActor, public Importable {
 
     std::vector<std::string> defaultSkills;
     std::vector<std::pair<std::string, int>> defaultInventory;
+  };
+
+  // The bonus of the last meal eaten, which lasts until this character sleeps.
+  // It's never written to the profile: that one holds (and saves) the base stats.
+  struct Meal final {
+    std::filesystem::path itemJsonFilePath;
+    std::string name;
+    StatBonus bonus;
   };
 
   // We have a vector of b2Fixtures (declared in DynamicActor abstract class).
@@ -194,6 +209,10 @@ class Character : public DynamicActor, public Importable {
   virtual bool addItem(std::shared_ptr<Item> item, int amount=1);
   virtual bool removeItem(Item* item, int amount=1);
   virtual void useItem(Consumable* consumable);
+  // Replaces the current meal, if any.
+  void setMeal(const Consumable& consumable);
+  void clearMeal();
+  inline const std::optional<Meal>& getMeal() const { return _meal; }
   virtual void equip(Equipment* equipment, bool audio = true);
   virtual void unequip(Equipment::Type equipmentType, bool audio = true);
   virtual void pickupItem(Item* item);
@@ -264,7 +283,6 @@ class Character : public DynamicActor, public Importable {
   inline float getGroundAngle() const { return _groundAngle; }
   inline void setGroundAngle(float groundAngle) { _groundAngle = groundAngle; }
 
-  inline void addOnKilledCallback(std::function<void ()>&& callback) { _onKilledCallbacks.emplace_back(std::move(callback)); }
 
   inline void resetAttackAnimationIdx() { _attackAnimationIdx = 0; }
 
@@ -273,6 +291,10 @@ class Character : public DynamicActor, public Importable {
   inline ComboSystem& getCombatSystem() { return *_comboSystem; }
 
   inline std::unordered_set<Character*>& getInRangeTargets() { return _inRangeTargets; }
+  // Same as CallbackManager::runAfter(), but nothing happens if this character is gone by then,
+  // e.g. an enemy whose attack was still going on when the player left the map.
+  CallbackManager::CallbackId runAfter(std::function<void (const CallbackManager::CallbackId)>&& callback, float delay);
+
   inline Character* getLockedOnTarget() const { return _lockedOnTarget; }
   inline void setLockedOnTarget(Character* target) { _lockedOnTarget = target; }
   inline bool isAlerted() const { return _isAlerted; }
@@ -299,6 +321,19 @@ class Character : public DynamicActor, public Importable {
   std::unordered_set<Character*> getAllies() const;
   inline std::shared_ptr<Party> getParty() const { return _party; }
   inline void setParty(std::shared_ptr<Party> party) { _party = party; }
+
+  // Stats including the bonuses of the current meal and equipment.
+  StatBonus getStatBonus() const;
+  inline int getStrength() const { return _characterProfile.strength + getStatBonus().strength; }
+  inline int getDexterity() const { return _characterProfile.dexterity + getStatBonus().dexterity; }
+  inline int getIntelligence() const { return _characterProfile.intelligence + getStatBonus().intelligence; }
+  inline int getLuck() const { return _characterProfile.luck + getStatBonus().luck; }
+  float getMoveSpeed() const;
+  float getJumpHeight() const;
+  int getDefense() const;
+  float getCriticalHitChance() const;  // between 0 and 1
+  int getMeleeDamage() const;  // without the randomness of getDamageOutput()
+  int getMagicDamage(int skillDamage) const;
 
   int getDamageOutput() const;
   inline float getAnimationDuration(const Character::State state) const {
@@ -390,6 +425,8 @@ class Character : public DynamicActor, public Importable {
 
   bool receiveDamage(Character* source, int damage, float numSecCantMove);
   void cancelAttack();
+  // Melee damage after this character's armor took its share.
+  int absorbDamage(int damage) const;
 
   void createBodyAnimation(const Character::State state,
                            ax::Animation* fallbackAnimation);
@@ -476,13 +513,13 @@ class Character : public DynamicActor, public Importable {
   float _moveRightAngle{};
 
   // Callbacks
+  const std::shared_ptr<bool> _aliveToken{std::make_shared<bool>(true)};
   mutable std::mutex _cancelAttackCallbackIDsMutex;
   mutable std::mutex _inflictDamageCallbackIDsMutex;
   std::unordered_set<CallbackManager::CallbackId> _cancelAttackCallbackIDs;
   std::unordered_set<CallbackManager::CallbackId> _inflictDamageCallbackIDs;
   CallbackManager::CallbackId _jumpDownCallbackId{};  // 0 if none is pending
 
-  std::list<std::function<void ()>> _onKilledCallbacks;
 
   // Combat related systems
   std::shared_ptr<ComboSystem> _comboSystem;
@@ -504,6 +541,7 @@ class Character : public DynamicActor, public Importable {
   // For each instance of Item, only one copy of Item* is stored.
   Character::Inventory _inventory{};
   Character::EquipmentSlots _equipmentSlots{};
+  std::optional<Meal> _meal;
 
   // For each item, at most one copy of Item* is kept in memory.
   std::unordered_map<std::string, std::shared_ptr<Item>> _items;

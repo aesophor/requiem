@@ -19,6 +19,19 @@ void Equipment::import(const fs::path& jsonFilePath) {
   _equipmentProfile = Equipment::Profile{jsonFilePath};
 }
 
+StatBonus Equipment::getStatBonus() const {
+  return {
+    .strength = _equipmentProfile.bonusStr,
+    .dexterity = _equipmentProfile.bonusDex,
+    .intelligence = _equipmentProfile.bonusInt,
+    .luck = _equipmentProfile.bonusLuk,
+    .physicalDamage = isWeapon() ? _equipmentProfile.bonusPhysicalDamage : 0,
+    .magicalDamage = _equipmentProfile.bonusMagicalDamage,
+    .moveSpeed = _equipmentProfile.bonusMoveSpeed,
+    .jumpHeight = _equipmentProfile.bonusJumpHeight,
+  };
+}
+
 Equipment::Profile::Profile(const fs::path& jsonFilePath) {
   rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
 

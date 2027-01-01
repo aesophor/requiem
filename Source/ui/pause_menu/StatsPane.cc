@@ -65,6 +65,7 @@ StatsPane::StatsPane(PauseMenu* pauseMenu)
 }
 
 void StatsPane::update() {
+  const Player& player = *_pauseMenu->getPlayer();
   Character::Profile& profile = _pauseMenu->getPlayer()->getCharacterProfile();
 
   _name->setString(profile.name);
@@ -75,13 +76,21 @@ void StatsPane::update() {
 
   _attackRange->setString(string_util::format("%.2f", profile.attackRange));
   _attackSpeed->setString(string_util::format("%.2f", profile.attackTime));
-  _moveSpeed->setString(string_util::format("%.2f", profile.moveSpeed));
-  _jumpHeight->setString(string_util::format("%.2f", profile.jumpHeight));
+  _moveSpeed->setString(string_util::format("%.2f", player.getMoveSpeed()));
+  _moveSpeed->setTextColor(player.getMoveSpeed() > profile.moveSpeed ? colorscheme::kGold : colorscheme::kWhite);
+  _jumpHeight->setString(string_util::format("%.2f", player.getJumpHeight()));
+  _jumpHeight->setTextColor(player.getJumpHeight() > profile.jumpHeight ? colorscheme::kGold : colorscheme::kWhite);
 
-  _str->setString(string_util::format("%d", profile.strength));
-  _dex->setString(string_util::format("%d", profile.dexterity));
-  _int->setString(string_util::format("%d", profile.intelligence));
-  _luk->setString(string_util::format("%d", profile.luck));
+  showStat(_str, profile.strength, player.getStrength());
+  showStat(_dex, profile.dexterity, player.getDexterity());
+  showStat(_int, profile.intelligence, player.getIntelligence());
+  showStat(_luk, profile.luck, player.getLuck());
+}
+
+void StatsPane::showStat(Label* label, int base, int current) {
+  label->setString(current == base ? string_util::format("%d", current)
+                                   : string_util::format("%d (%+d)", current, current - base));
+  label->setTextColor(current > base ? colorscheme::kGold : colorscheme::kWhite);
 }
 
 void StatsPane::handleInput() {

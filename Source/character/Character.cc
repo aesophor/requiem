@@ -22,6 +22,7 @@
 #include "util/Logger.h"
 #include "util/MathUtil.h"
 #include "util/RandUtil.h"
+#include "util/StringUtil.h"
 #include "util/TimeUtil.h"
 
 namespace fs = std::filesystem;
@@ -30,6 +31,20 @@ using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+// What each point of a stat above its initial value gives.
+constexpr int kMeleeDamagePerStrength = 2;
+constexpr float kMoveSpeedFactorPerDexterity = .03f;
+constexpr int kMagicDamagePerIntelligence = 3;
+constexpr float kCriticalHitChancePerLuck = .05f;
+
+constexpr float kCriticalHitFactor = 1.5f;
+// Armor absorbs at most this much of a hit, so that weak enemies stay dangerous.
+constexpr float kMaxAbsorbedDamageFactor = .5f;
+
+}  // namespace
 
 Character::Character(const fs::path& jsonFilePath)
     : DynamicActor{State::STATE_SIZE, FixtureType::FIXTURE_SIZE},
@@ -52,6 +67,14 @@ Character::~Character() {
   if (_jumpDownCallbackId) {
     CallbackManager::the().cancel(_jumpDownCallbackId);
   }
+}
+
+CallbackManager::CallbackId Character::runAfter(function<void (const CallbackManager::CallbackId)>&& callback, float delay) {
+  return CallbackManager::the().runAfter([aliveToken = weak_ptr<bool>{_aliveToken}, callback = std::move(callback)](const CallbackManager::CallbackId id) {
+    if (!aliveToken.expired()) {
+      callback(id);
+    }
+  }, delay);
 }
 
 bool Character::showOnMap(float x, float y) {
@@ -117,7 +140,7 @@ void Character::update(const float delta) {
 
   for (const auto interactable : _inRangeInteractables) {
     if (const auto trigger = dynamic_cast<GameMap::Trigger*>(interactable)) {
-      if (const auto damage = trigger->getDamage()) {
+      if (const auto damage = trigger->getDamage(); damage && trigger->isConditionMet()) {
         receiveDamage(damage);
       }
     }
@@ -521,7 +544,7 @@ void Character::maybeOverrideCurrentStateWithAttackingMidairState() {
 void Character::maybeOverrideCurrentStateWithStopRunningState() {
   bool needToStopRunning = true;
   const b2Vec2 currentBodyVelocity = _body->GetLinearVelocity();
-  if (std::abs(currentBodyVelocity.x) >= _characterProfile.moveSpeed * 4) {
+  if (std::abs(currentBodyVelocity.x) >= getMoveSpeed() * 4) {
     needToStopRunning = true;
   }
 
@@ -555,10 +578,6 @@ void Character::onKilled() {
   if (!sfxFilePath.native().empty()) {
     Audio::the().playSfx(sfxFilePath);
   }
-
-  for (const auto& callback : _onKilledCallbacks) {
-    std::invoke(callback);
-  }
 }
 
 void Character::onFallToGroundOrPlatform() {
@@ -585,7 +604,7 @@ void Character::onBodyContactWithEnemyBody(Character* enemy) {
   const float knockBackForceX = _isFacingRight ? -2.5f : 2.5f;
   const float knockBackForceY = 3.0f;
   enemy->knockBack(this, knockBackForceX, knockBackForceY);
-  enemy->inflictDamage(this, 25);
+  enemy->inflictDamage(this, absorbDamage(25));
 }
 
 void Character::onMeleeWeaponContactWithEnemyBody(Character* enemy) {
@@ -619,7 +638,7 @@ bool Character::isSkillActivationDisallowed() const {
 void Character::startRunning() {
   /*
   _isStartRunning = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isStartRunning = false;
   }, _bodyAnimations[State::RUNNING_START]->getDuration());
   */
@@ -627,7 +646,7 @@ void Character::startRunning() {
 
 void Character::stopRunning() {
   _isStopRunning = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isStopRunning = false;
   }, _bodyAnimations[State::RUNNING_STOP]->getDuration());
 }
@@ -655,7 +674,7 @@ void Character::moveImpl(const bool moveTowardsRight) {
     startRunning();
   }
 
-  if (std::hypotf(velocity.x, velocity.y) > _characterProfile.moveSpeed) {
+  if (std::hypotf(velocity.x, velocity.y) > getMoveSpeed()) {
     clampLinearVelocity();
   } else {
     float force = _characterProfile.bodyWidth * _characterProfile.bodyHeight * kBodyVolumeToMoveForceFactor;
@@ -679,7 +698,7 @@ void Character::clampLinearVelocity() {
 
   b2Vec2 velocity = _body->GetLinearVelocity();
   const float speed = std::hypotf(velocity.x, velocity.y);
-  const float maxSpeed = _characterProfile.moveSpeed;
+  const float maxSpeed = getMoveSpeed();
   if (speed <= maxSpeed) {
     return;
   }
@@ -867,7 +886,7 @@ void Character::jump() {
   }
 
   _isJumpingDisallowed = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isJumpingDisallowed = false;
   }, .2f);
 
@@ -878,7 +897,7 @@ void Character::jump() {
   if (!isDodging()) {
     _body->SetLinearDamping(0);
   }
-  _body->ApplyLinearImpulseToCenter({0, _characterProfile.jumpHeight}, true);
+  _body->ApplyLinearImpulseToCenter({0, getJumpHeight()}, true);
 }
 
 void Character::jumpDown() {
@@ -909,7 +928,7 @@ void Character::jumpDown() {
     _body->SetAwake(true);
   }
 
-  _jumpDownCallbackId = CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  _jumpDownCallbackId = runAfter([this](const CallbackManager::CallbackId) {
     _jumpDownCallbackId = 0;
     _isDroppingThroughGround = false;
     // The body may have been destroyed in the meantime (killed, removed from the map).
@@ -983,7 +1002,7 @@ void Character::getUpFromFalling() {
   }
 
   _isGettingUpFromFalling = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isGettingUpFromFalling = false;
   }, _bodyAnimations[State::FALLING_GETUP]->getDuration());
 }
@@ -1012,14 +1031,14 @@ void Character::dodgeImpl(const Character::State dodgeState, const float rushPow
   enableAfterImageFx(AfterImageFxManager::kPlayerAfterImageColor);
 
   _isInvincible = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isInvincible = false;
   }, 0.2f);
 
   _hasDodgedMidair = true;
 
   isDodgingFlag = true;
-  CallbackManager::the().runAfter([this, &isDodgingFlag](const CallbackManager::CallbackId) {
+  runAfter([this, &isDodgingFlag](const CallbackManager::CallbackId) {
     isDodgingFlag = false;
     _body->SetLinearDamping(0);
     disableAfterImageFx();
@@ -1052,7 +1071,7 @@ void Character::disableAfterImageFx() {
 
 void Character::runIntroAnimation() {
   _isRunningIntroAnimation = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isRunningIntroAnimation = false;
   }, _bodyAnimations[State::INTRO]->getDuration());
 
@@ -1081,7 +1100,7 @@ bool Character::attack(const Character::State attackState,
 
   {
     lock_guard<mutex> lock{_cancelAttackCallbackIDsMutex};
-    const CallbackManager::CallbackId cancelAttackCallbackId = CallbackManager::the().runAfter([this](const CallbackManager::CallbackId id) {
+    const CallbackManager::CallbackId cancelAttackCallbackId = runAfter([this](const CallbackManager::CallbackId id) {
       _isAttacking = false;
       _overridingAttackState = std::nullopt;
       _cancelAttackCallbackIDs.erase(id);
@@ -1171,7 +1190,7 @@ bool Character::activateSkill(Skill* rawSkill) {
   _isUsingSkill = true;
   _currentlyUsedSkill = rawSkill;
 
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  runAfter([this](const CallbackManager::CallbackId) {
     _isUsingSkill = false;
     _currentState = State::FORCE_UPDATE;
   }, skill->getSkillProfile().framesDuration);
@@ -1242,7 +1261,7 @@ bool Character::inflictDamage(Character* target, int damage,
   }
 
   for (int i = 0; i < numTimesInflictDamage; i++) {
-    const CallbackManager::CallbackId id = CallbackManager::the().runAfter([this, target, damage](const CallbackManager::CallbackId id) {
+    const CallbackManager::CallbackId id = runAfter([this, target, damage](const CallbackManager::CallbackId id) {
       if (_isTakingDamage || !_inRangeTargets.contains(target)) {
         return;
       }
@@ -1251,7 +1270,13 @@ bool Character::inflictDamage(Character* target, int damage,
       const float knockBackForceX = _isFacingRight ? attackForce : -attackForce;
       const float knockBackForceY = attackForce;
       knockBack(target, knockBackForceX, knockBackForceY);
-      inflictDamage(target, damage);
+
+      const bool isCriticalHit = rand_util::randFloat(0, 1) < getCriticalHitChance();
+      const bool willBeHurt = !target->isBlocking() && !target->isInvincible() && !target->isSetToKill();
+      inflictDamage(target, target->absorbDamage(isCriticalHit ? damage * kCriticalHitFactor : damage));
+      if (isCriticalHit && willBeHurt) {
+        SceneManager::the().getCurrentScene<GameScene>()->getFloatingDamages()->highlightLatest(target);
+      }
 
       if (const auto weapon = _equipmentSlots[Equipment::Type::WEAPON]) {
         Audio::the().playSfx(weapon->getSfxFilePath(Equipment::Sfx::SFX_HIT));
@@ -1279,7 +1304,7 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
 
   if (_isBlocking) {
     _isHitWhileBlocking = true;
-    CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+    runAfter([this](const CallbackManager::CallbackId) {
       _isHitWhileBlocking = false;
     }, _bodyAnimations[State::BLOCKING_HIT]->getDuration());
     return true;
@@ -1290,7 +1315,7 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
   _isTakingDamageFromTraps = !source;
   if (source) {
     _isTakingDamage = true;
-    CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+    runAfter([this](const CallbackManager::CallbackId) {
       _isTakingDamage = false;
       _isTakingDamageFromTraps = false;
     }, takeDamageDuration);
@@ -1312,7 +1337,7 @@ bool Character::receiveDamage(Character* source, int damage, float takeDamageDur
       }
 
       for (const auto ally : getAllies()) {
-        if (ally->isKilled() || ally->isSetToKill()) {
+        if (ally->isKilled() || ally->isSetToKill() || !ally->getBody()) {
           continue;
         }
         source->setLockedOnTarget(ally);
@@ -1431,29 +1456,35 @@ void Character::useItem(Consumable* consumable) {
   auto& profile = _characterProfile;
   const auto& consumableProfile = consumable->getConsumableProfile();
 
-  profile.health += consumableProfile.restoreHealth;
-  if (profile.health > profile.fullHealth) profile.health = profile.fullHealth;
+  string mealMsg;
 
-  profile.magicka += consumableProfile.restoreMagicka;
-  if (profile.magicka > profile.fullMagicka) profile.magicka = profile.fullMagicka;
+  // Raw meat costs some health, but it never kills.
+  profile.health = std::clamp(profile.health + consumableProfile.restoreHealth, 1, profile.fullHealth);
+  profile.magicka = std::clamp(profile.magicka + consumableProfile.restoreMagicka, 0, profile.fullMagicka);
+  profile.stamina = std::clamp(profile.stamina + consumableProfile.restoreStamina, 0, profile.fullStamina);
 
-  profile.stamina += consumableProfile.restoreStamina;
-  if (profile.stamina > profile.fullStamina) profile.stamina = profile.fullStamina;
+  if (const StatBonus bonus = consumable->getStatBonus(); !bonus.isEmpty()) {
+    setMeal(*consumable);
+    mealMsg = string_util::format("%s: %s until you sleep.", consumable->getName().c_str(), bonus.toString().c_str());
+  }
 
-  profile.baseMeleeDamage += consumableProfile.bonusPhysicalDamage;
-  //profile.baseMagicalDamage += consumableProfile.bonusMagicalDamage;
-  profile.strength += consumableProfile.bonusStr;
-  profile.dexterity += consumableProfile.bonusDex;
-  profile.intelligence += consumableProfile.bonusInt;
-  profile.luck += consumableProfile.bonusLuk;
-
-  profile.moveSpeed += consumableProfile.bonusMoveSpeed;
-  profile.jumpHeight += consumableProfile.bonusJumpHeight;
-
+  // This may free `consumable`.
   removeItem(consumable, 1);
 
-  auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
-  hud->updateStatusBars();
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  scene->getHud()->updateStatusBars();
+  scene->getHud()->updateMeal();
+  if (!mealMsg.empty() && dynamic_cast<Player*>(this)) {
+    scene->getNotifications()->show(mealMsg);
+  }
+}
+
+void Character::setMeal(const Consumable& consumable) {
+  _meal = Meal{consumable.getItemProfile().jsonFilePath, consumable.getName(), consumable.getStatBonus()};
+}
+
+void Character::clearMeal() {
+  _meal.reset();
 }
 
 void Character::equip(Equipment* equipment, bool audio) {
@@ -1574,14 +1605,16 @@ Skill* Character::getSkill(const fs::path& skillJsonFilePath) const {
 }
 
 void Character::resurrect() {
-  if (!_isSetToKill || !_isKilled) {
+  if (!_isSetToKill) {
     return;
   }
 
+  // If the killed animation is still playing, this also cancels its pending onKilled().
   removeFromMap();
 
   _isSetToKill = false;
   _isKilled = false;
+  _isTakingDamage = false;
   _characterProfile.health = _characterProfile.fullHealth;
 
   showOnMap(_killedPos.x * kPpm, _killedPos.y * kPpm);
@@ -1655,13 +1688,56 @@ unordered_set<Character*> Character::getAllies() const {
   return ret;
 }
 
-int Character::getDamageOutput() const {
-  int output = _characterProfile.baseMeleeDamage;
-
-  if (Equipment* weapon = _equipmentSlots[Equipment::Type::WEAPON]) {
-    output += weapon->getEquipmentProfile().bonusPhysicalDamage;
+StatBonus Character::getStatBonus() const {
+  StatBonus bonus = _meal ? _meal->bonus : StatBonus{};
+  for (const auto equipment : _equipmentSlots) {
+    if (equipment) {
+      bonus += equipment->getStatBonus();
+    }
   }
-  return output + rand_util::randInt(-5, 5); // temporary
+  return bonus;
+}
+
+float Character::getMoveSpeed() const {
+  const int points = getDexterity() - _characterProfile.initialDexterity;
+  return (_characterProfile.moveSpeed + getStatBonus().moveSpeed) * (1 + kMoveSpeedFactorPerDexterity * points);
+}
+
+float Character::getJumpHeight() const {
+  return _characterProfile.jumpHeight + getStatBonus().jumpHeight;
+}
+
+int Character::getDefense() const {
+  int defense = 0;
+  for (const auto equipment : _equipmentSlots) {
+    if (equipment) {
+      defense += equipment->getDefense();
+    }
+  }
+  return defense;
+}
+
+int Character::absorbDamage(int damage) const {
+  const int absorbedDamage = std::min(getDefense(), static_cast<int>(damage * kMaxAbsorbedDamageFactor));
+  return absorbedDamage > 0 ? damage - absorbedDamage : damage;
+}
+
+float Character::getCriticalHitChance() const {
+  return std::clamp(kCriticalHitChancePerLuck * (getLuck() - _characterProfile.initialLuck), 0.0f, 1.0f);
+}
+
+int Character::getMeleeDamage() const {
+  const int points = getStrength() - _characterProfile.initialStrength;
+  return _characterProfile.baseMeleeDamage + getStatBonus().physicalDamage + kMeleeDamagePerStrength * points;
+}
+
+int Character::getMagicDamage(int skillDamage) const {
+  const int points = getIntelligence() - _characterProfile.initialIntelligence;
+  return skillDamage + getStatBonus().magicalDamage + kMagicDamagePerIntelligence * points;
+}
+
+int Character::getDamageOutput() const {
+  return getMeleeDamage() + rand_util::randInt(-5, 5); // temporary
 }
 
 void Character::regenHealth(int deltaHealth) {
@@ -1732,6 +1808,10 @@ Character::Profile::Profile(const fs::path& jsonFilePath) : jsonFilePath{jsonFil
   dexterity = json["dexterity"].GetInt();
   intelligence = json["intelligence"].GetInt();
   luck = json["luck"].GetInt();
+  initialStrength = strength;
+  initialDexterity = dexterity;
+  initialIntelligence = intelligence;
+  initialLuck = luck;
 
   baseMeleeDamage = json["baseMeleeDamage"].GetInt();
 

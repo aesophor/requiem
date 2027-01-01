@@ -92,6 +92,14 @@ void Subtitles::beginSubtitles() {
     return;
   }
 
+  // The letterboxes are already there, e.g. a dialogue executes the `narrate` cmd.
+  if (_isOngoing) {
+    if (_currentSubtitle.text.empty()) {
+      showNextSubtitle();
+    }
+    return;
+  }
+
   auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
   hud->getLayer()->setVisible(false);
 
@@ -127,13 +135,36 @@ void Subtitles::endSubtitles() {
 
       auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();
       auto targetNpc = dialogueMgr->getTargetNpc();
-      if (!targetNpc) {
-        return;
+      if (targetNpc) {
+        targetNpc->onDialogueEnd();
+      } else {
+        SceneManager::the().getCurrentScene<GameScene>()->getControlHints()->setVisible(true);
+
+        // The cmds executed along with the narration may have changed what's available here.
+        auto player = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager()->getPlayer();
+        if (player) {
+          player->updateInteractableHint();
+        }
       }
 
-      targetNpc->onDialogueEnd();
+      // Show the subtitles added during the transition (if any).
+      beginSubtitles();
     })
   ));
+}
+
+void Subtitles::reset() {
+  _upperLetterbox->stopAllActions();
+  _lowerLetterbox->stopAllActions();
+  _upperLetterbox->setPositionY(Director::getInstance()->getWinSize().height);
+  _lowerLetterbox->setPositionY(-kLetterboxHeight);
+  _layer->setVisible(false);
+
+  _subtitleQueue = {};
+  _currentSubtitle.text.clear();
+  _label->setString("");
+  _isOngoing = false;
+  _isTransitioning = false;
 }
 
 void Subtitles::finishCurrentSubtitle() {
@@ -170,9 +201,15 @@ void Subtitles::showNextSubtitle() {
     return;
   }
 
+  const Npc* targetNpc = dialogueMgr->getTargetNpc();
   auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
   for (const auto& cmd : currentDialogue->getCmds()) {
     console->executeCmd(cmd);
+  }
+
+  // A cmd has ended this dialogue by starting a narration or another dialogue.
+  if (dialogueMgr->getTargetNpc() != targetNpc) {
+    return;
   }
 
   vector<DialogueTree::Node*> children = currentDialogue->getChildren();
@@ -183,7 +220,8 @@ void Subtitles::showNextSubtitle() {
     DialogueMenu* dialogueMenu = dialogueMgr->getDialogueMenu();
     DialogueListView* dialogueListView = dialogueMenu->getDialogueListView();
     dialogueListView->setObjects<vector>(children);
-    dialogueListView->updatePosition();
+    dialogueListView->selectFirst();
+    dialogueMenu->updatePosition();
     dialogueMenu->getLayer()->setVisible(true);
   }
 }

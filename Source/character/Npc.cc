@@ -2,6 +2,7 @@
 
 #include "Npc.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "util/AxUtil.h"
+#include "ui/gift/GiftWindow.h"
 #include "ui/trade/TradeWindow.h"
 #include "util/B2BodyBuilder.h"
 #include "util/JsonUtil.h"
@@ -42,6 +44,8 @@ constexpr auto kEnemyBodyCategoryBits = kEnemy;
 constexpr auto kEnemyBodyMaskBits = kFeet | kPlayer | kNpc | kMeleeWeapon | kPivotMarker | kProjectile;
 constexpr auto kEnemyFeetMaskBits = kGround | kPlatform | kWall | kItem | kInteractable;
 constexpr auto kEnemyWeaponMaskBits = kPlayer | kNpc;
+
+constexpr float kFadeDuration = 1.0f;
 
 }  // namespace
 
@@ -89,13 +93,11 @@ void Npc::update(const float delta) {
   if (gmMgr->areNpcsAllowedToAct()) {
     act(delta);
   }
-
-  auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
-  if (shouldShowAtCurrentInGameTime(*inGameTime)) {
-    enable();
-  } else {
-    disable();
+  if (!_isShownOnMap) {  // act() may remove this Npc from the map.
+    return;
   }
+
+  updatePresence(delta);
 }
 
 bool Npc::showOnMap(float x, float y) {
@@ -114,6 +116,11 @@ bool Npc::showOnMap(float x, float y) {
 
   _floatingHealthBar = make_unique<StatusBar>(kBarLeftPadding, kBarRightPadding, kHealthBar, 45.0f, 5.0f);
   _floatingHealthBar->setVisible(false);
+
+  _node->setVisible(true);
+  _isEnabled = true;
+  _isPresenceInitialized = false;
+  _opacity = 1.0f;
 
   _node->removeAllChildren();
   _node->addChild(_bodySpritesheet, z_order::kNpcBody);
@@ -187,6 +194,9 @@ void Npc::onKilled() {
 
   _npcController.resetNavigation();
   _floatingHealthBar->setVisible(false);
+
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  gmMgr->getGameMap()->onCharacterKilled(this);
 }
 
 void Npc::beforeMapChanged() {
@@ -194,12 +204,21 @@ void Npc::beforeMapChanged() {
   _npcController.clearMoveDest();
   _npcController.resetNavigation();
 
+  recoverFromKnockout();
   if (_isKilled && _party && !_shouldRetainBodyIfKilled) {
     _party->dismiss(this, /*addToMap=*/false);
   }
 }
 
+void Npc::recoverFromKnockout() {
+  // Those who retain their bodies are resurrected by the cmds of a boss fight.
+  if (_isSetToKill && _party && _npcProfile.isEssential && !_shouldRetainBodyIfKilled) {
+    resurrect();
+  }
+}
+
 bool Npc::inflictDamage(Character* target, int damage) {
+  const bool wasSetToKill = target && target->isSetToKill();
   if (!Character::inflictDamage(target, damage)) {
     VGLOG(LOG_ERR, "Failed to inflict damage to target: [%p].", target);
     return false;
@@ -207,7 +226,7 @@ bool Npc::inflictDamage(Character* target, int damage) {
 
   // If this Npc is in the player's party, and this Npc kills an enemy,
   // then update player's quests with KillTargetObjective.
-  if (_disposition == Npc::Disposition::ALLY && target->isSetToKill() && _party) {
+  if (_disposition == Npc::Disposition::ALLY && !wasSetToKill && target->isSetToKill() && _party) {
     auto player = dynamic_cast<Player*>(_party->getLeader());
     if (player) {
       player->updateKillTargetObjectives(target);
@@ -231,7 +250,7 @@ bool Npc::receiveDamage(Character* source, int damage) {
 
   if (!source) {
     _isInvincible = true;
-    CallbackManager::the().runAfter([this](const CallbackManager::CallbackId){
+    runAfter([this](const CallbackManager::CallbackId){
       _isInvincible = false;
     }, 1.0f);
   }
@@ -263,6 +282,13 @@ void Npc::onInteract(Character*) {
     return;
   }
 
+  // Don't reload the dialogue tree while one of its nodes is executing its cmds.
+  auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();
+  auto subtitles = dialogueMgr->getSubtitles();
+  if (dialogueMgr->getTargetNpc() == this && subtitles->isOngoing() && !subtitles->isTransitioning()) {
+    return;
+  }
+
   updateDialogueTreeIfNeeded();
   if (_dialogueTree.isEmpty()) {
     return;
@@ -290,7 +316,7 @@ void Npc::showHintUI() {
     return;
   }
 
-  if (_dialogueTree.isEmpty()) {
+  if (!latestDialogueTreeJsonFilePath.has_value() && _dialogueTree.isEmpty()) {
     return;
   }
 
@@ -326,11 +352,43 @@ void Npc::removeHintBubbleFx() {
   _hintBubbleFxSprite = nullptr;
 }
 
+void Npc::updatePresence(const float delta) {
+  auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
+  if (shouldShowAtCurrentInGameTime(*inGameTime)) {
+    enable();
+  } else if (!_isPresenceInitialized || canLeave()) {
+    disable();
+  }
+
+  // Nobody fades while the map is being entered.
+  const float targetOpacity = _isEnabled ? 1.0f : 0.0f;
+  if (_isPresenceInitialized && _opacity == targetOpacity) {
+    return;
+  }
+
+  const float maxChange = _isPresenceInitialized ? delta / kFadeDuration : 1.0f;
+  _opacity += std::clamp(targetOpacity - _opacity, -maxChange, maxChange);
+  _isPresenceInitialized = true;
+
+  _bodySprite->setOpacity(static_cast<uint8_t>(_opacity * 255));
+  _node->setVisible(_opacity > 0.0f);
+}
+
+bool Npc::canLeave() const {
+  if (_lockedOnTarget) {
+    return false;
+  }
+
+  // Trading and choosing a gift are parts of a dialogue too.
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  return scene->getDialogueManager()->getTargetNpc() != this ||
+         (!scene->getDialogueManager()->getSubtitles()->isOngoing() && scene->getWindowManager()->isEmpty());
+}
+
 void Npc::enable() {
   if (_isEnabled) {
     return;
   }
-  _node->setVisible(true);
   _body->SetEnabled(true);
   _isEnabled = true;
 }
@@ -339,8 +397,8 @@ void Npc::disable() {
   if (!_isEnabled) {
     return;
   }
-  _node->setVisible(false);
   _body->SetEnabled(false);
+  _floatingHealthBar->setVisible(false);
   _isEnabled = false;
 }
 
@@ -365,7 +423,7 @@ void Npc::dropItems() {
 
   // We'll use a callback to drop items since creating fixtures during collision callback
   // will cause the game to crash. Ref: https://github.com/libgdx/libgdx/issues/2730
-  CallbackManager::the().runAfter([this, items = std::move(itemsToDrop)](const CallbackManager::CallbackId) {
+  runAfter([this, items = std::move(itemsToDrop)](const CallbackManager::CallbackId) {
     auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
     gmMgr->getGameMap()->createItems(items, _killedPos.x * kPpm, _killedPos.y * kPpm);
   }, 0.1f);
@@ -384,7 +442,8 @@ void Npc::updateDialogueTreeIfNeeded() {
   } else {
     VGLOG(LOG_INFO, "Loading dialogue tree from file: [%s], character: [%s]",
           latestDialogueTreeJsonFilePath->c_str(), _characterProfile.jsonFilePath.c_str());
-    _dialogueTree = DialogueTree{latestDialogueTreeJsonFilePath.value(), this};
+    _dialogueTree.clear();
+    _dialogueTree.import(latestDialogueTreeJsonFilePath.value());
   }
 }
 
@@ -395,8 +454,8 @@ void Npc::onDialogueBegin() {
     VGLOG(LOG_ERR, "Failed to get player");
     return;
   }
-  if (player->getInRangeInteractables().size()) {
-    player->getInRangeInteractables().front()->hideHintUI();
+  for (auto interactable : player->getInRangeInteractables()) {
+    interactable->hideHintUI();
   }
 
   showHintUI();
@@ -412,9 +471,10 @@ void Npc::onDialogueEnd() {
     VGLOG(LOG_ERR, "Failed to get player");
     return;
   }
-  if (player->getInRangeInteractables().size() && player->getInRangeInteractables().front() != this) {
+  // The dialogue may have cleared this Npc's dialogue tree, so refresh its own hint too.
+  if (player->getInRangeInteractables().size()) {
     hideHintUI();
-    player->getInRangeInteractables().front()->showHintUI();
+    player->updateInteractableHint();
   }
 
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
@@ -424,9 +484,14 @@ void Npc::onDialogueEnd() {
 void Npc::beginDialogue() {
   onDialogueBegin();
 
+  if (!_npcProfile.friendshipId.empty()) {
+    SceneManager::the().getCurrentScene<GameScene>()->getFriendship()->onTalkedTo(_npcProfile.friendshipId);
+  }
+
   auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();
   dialogueMgr->setTargetNpc(this);
-  for (const auto& line : _dialogueTree.getCurrentNode()->getLines()) {
+  _dialogueTree.resetCurrentNode();
+  for (const auto& line : _dialogueTree.getGreetingLines()) {
     dialogueMgr->getSubtitles()->addSubtitle(line);
   }
   dialogueMgr->getSubtitles()->beginSubtitles();
@@ -437,6 +502,20 @@ void Npc::beginTrade() {
   auto wm = SceneManager::the().getCurrentScene<GameScene>()->getWindowManager();
 
   wm->push(std::make_unique<TradeWindow>(/*buyer=*/gmMgr->getPlayer(), /*seller=*/this));
+}
+
+void Npc::beginGiving() {
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  auto friendship = scene->getFriendship();
+  const string& id = _npcProfile.friendshipId;
+
+  if (friendship->hasGiftedToday(id)) {
+    scene->getDialogueManager()->endWithReply(friendship->getAlreadyGivenReply(id));
+    return;
+  }
+
+  scene->getDialogueManager()->getDialogueMenu()->getLayer()->setVisible(false);
+  scene->getWindowManager()->push(std::make_unique<GiftWindow>(scene->getGameMapManager()->getPlayer(), this));
 }
 
 bool Npc::isPlayerLeaderOfParty() const {
@@ -483,6 +562,17 @@ void Npc::setDisposition(Npc::Disposition disposition) {
 }
 
 bool Npc::shouldShowAtCurrentInGameTime(const InGameTime& inGameTime) const {
+  if (_party) {
+    return true;
+  }
+
+  const auto storyFlags = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags();
+  if (_routine.has_value() && storyFlags->evaluate(_routine->condition)) {
+    const int hour = inGameTime.getHour();
+    return _routine->beginHour <= _routine->endHour ? hour >= _routine->beginHour && hour < _routine->endHour
+                                                    : hour >= _routine->beginHour || hour < _routine->endHour;
+  }
+
   if (!_shouldShowDuringDawn && inGameTime.isDawn()) {
     return false;
   }
@@ -517,8 +607,12 @@ Npc::Profile::Profile(const fs::path& jsonFilePath) {
   }
 
   dialogueTreeJsonFile = json["dialogueTree"].GetString();
+  if (json.HasMember("friendship")) {
+    friendshipId = json["friendship"]["id"].GetString();
+  }
   disposition = static_cast<Npc::Disposition>(json["disposition"].GetInt());
   isRespawnable = json["isRespawnable"].GetBool();
+  isEssential = json_util::extract<bool>(json, "isEssential", false);
   isRecruitable = json["isRecruitable"].GetBool();
   isTradable = json["isTradable"].GetBool();
   shouldSandbox = json["shouldSandbox"].GetBool();

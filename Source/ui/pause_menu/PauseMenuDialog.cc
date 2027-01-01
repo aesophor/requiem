@@ -56,19 +56,22 @@ void PauseMenuDialog::handleInput() {
 }
 
 void PauseMenuDialog::selectLeft() {
-  if (_current == 0 || !_options[_current - 1]->isVisible()) {
-    return;
-  }
-  _options[_current]->setSelected(false);
-  _options[--_current]->setSelected(true);
+  selectNextVisible(-1);
 }
 
 void PauseMenuDialog::selectRight() {
-  if (_current == (int) _options.size() - 1 || !_options[_current + 1]->isVisible()) {
-    return;
+  selectNextVisible(1);
+}
+
+void PauseMenuDialog::selectNextVisible(int step) {
+  for (int i = _current + step; i >= 0 && i < (int) _options.size(); i += step) {
+    if (_options[i]->isVisible()) {
+      _options[_current]->setSelected(false);
+      _options[i]->setSelected(true);
+      _current = i;
+      return;
+    }
   }
-  _options[_current]->setSelected(false);
-  _options[++_current]->setSelected(true);
 }
 
 void PauseMenuDialog::confirm() {
@@ -78,10 +81,12 @@ void PauseMenuDialog::confirm() {
   setVisible(false);
   _options[0]->setSelected(true);
   _options[_current]->setSelected(false);
-  _options[_current]->getHandler()(); // invokes a std::function<void ()>
+  // The handler may reuse this dialog, which replaces the handlers of its options.
+  const auto handler = _options[_current]->getHandler();
+  handler();
 
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-  controlHints->setVisible(true);
+  controlHints->setVisible(!isVisible());
 }
 
 void PauseMenuDialog::reset() {
@@ -120,6 +125,13 @@ void PauseMenuDialog::show() {
       break;
     }
   }
+}
+
+void PauseMenuDialog::showMessage(const string& message) {
+  reset();
+  setMessage(message);
+  setOption(2, true, "OK");
+  show();
 }
 
 void PauseMenuDialog::addOption(const string& text, const function<void ()>& handler) {

@@ -12,6 +12,7 @@
 #include "ui/pause_menu/option/OptionPane.h"
 #include "ui/pause_menu/quest/QuestPane.h"
 #include "ui/pause_menu/skill/SkillPane.h"
+#include "ui/pause_menu/villagers/VillagerPane.h"
 #include "util/Logger.h"
 
 using namespace std;
@@ -22,7 +23,7 @@ namespace requiem {
 
 namespace {
 
-const Vec2 kHeaderPanePos{140, 280};
+const Vec2 kHeaderPanePos{75, 280};
 const Vec2 kStatsPanePos{50, 240};
 const Vec2 kDialogPos{50, 30};
 const Vec2 kMainPanePos{230, 240};  // InventoryPane, EquipmentPane... etc
@@ -43,7 +44,7 @@ PauseMenu::PauseMenu()
   _background->setPosition({0, 0});
   _layer->addChild(_background, 0);
 
-  // Initialize header (Inventory/Equipment/Skills/Quest/Options).
+  // Initialize header (Inventory/Equipment/Skills/Quests/Villagers/Options).
   _headerPane->getLayout()->setPosition(kHeaderPanePos);
   _layer->addChild(_headerPane->getLayout());
 
@@ -61,13 +62,32 @@ PauseMenu::PauseMenu()
   initMainPane(1, make_unique<EquipmentPane>(this));
   initMainPane(2, make_unique<SkillPane>(this));
   initMainPane(3, make_unique<QuestPane>(this));
-  initMainPane(4, make_unique<OptionPane>(this));
+  initMainPane(4, make_unique<VillagerPane>(this));
+  initMainPane(5, make_unique<OptionPane>(this));
 
   // Show inventory pane by default.
   _panes.front()->setVisible(true);
 
   // By default, the PauseMenu should be invisible.
   _layer->setVisible(false);
+}
+
+ControlHints::Profile PauseMenu::getControlHintsProfile() const {
+  switch (_headerPane->getCurrentIndex()) {
+    case Pane::INVENTORY:
+      return ControlHints::Profile::PAUSE_MENU_INVENTORY;
+    case Pane::EQUIPMENT:
+      return ControlHints::Profile::PAUSE_MENU_EQUIPMENT;
+    case Pane::VILLAGERS:
+      return ControlHints::Profile::PAUSE_MENU_VILLAGERS;
+    case Pane::SKILLS:
+      return ControlHints::Profile::PAUSE_MENU_SKILLS;
+    case Pane::QUESTS:
+      return ControlHints::Profile::PAUSE_MENU_QUESTS;
+    case Pane::OPTIONS:
+    default:
+      return ControlHints::Profile::PAUSE_MENU_OPTIONS;
+  }
 }
 
 void PauseMenu::initMainPane(int index, unique_ptr<AbstractPane> pane) {
@@ -100,7 +120,7 @@ void PauseMenu::handleInput() {
     getCurrentPane()->setVisible(true);
 
     auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->switchToProfile(static_cast<ControlHints::Profile>(_headerPane->getCurrentIndex()));
+    controlHints->switchToProfile(getControlHintsProfile());
 
   } else if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_E)) {
     getCurrentPane()->setVisible(false);
@@ -109,7 +129,7 @@ void PauseMenu::handleInput() {
     getCurrentPane()->setVisible(true);
 
     auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->switchToProfile(static_cast<ControlHints::Profile>(_headerPane->getCurrentIndex()));
+    controlHints->switchToProfile(getControlHintsProfile());
   }
 
   _panes[_headerPane->getCurrentIndex()]->handleInput();
@@ -134,9 +154,10 @@ AbstractPane* PauseMenu::getCurrentPane() const {
 void PauseMenu::setVisible(bool visible) {
   if (visible && !isVisible()) {
     _layer->setVisible(true);
+    static_cast<OptionPane*>(_panes[Pane::OPTIONS].get())->selectFirst();
     
     auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
-    controlHints->pushProfile(static_cast<ControlHints::Profile>(_headerPane->getCurrentIndex()));
+    controlHints->pushProfile(getControlHintsProfile());
 
   } else if (!visible && isVisible()) {
     _layer->setVisible(false);

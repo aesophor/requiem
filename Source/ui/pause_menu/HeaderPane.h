@@ -28,16 +28,7 @@ class HeaderPane final : public AbstractPane {
   inline int getCurrentIndex() const { return _currentIndex; }
 
  private:
-  enum Options {
-    INVENTORY,
-    EQUIPMENT,
-    SKILLS,
-    QUESTS,
-    OPTIONS
-  };
-
   static inline constexpr float _kOptionGap = 30.0f;
-  static inline constexpr int _kOptionCount = 5;
 
   std::vector<ax::Label*> _labels;
   int _currentIndex{};

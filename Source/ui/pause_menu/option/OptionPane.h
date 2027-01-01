@@ -19,6 +19,9 @@ class OptionPane final : public AbstractPane {
   virtual void update() override;
   virtual void handleInput() override;
 
+  // Select "Save Game", so that nobody loads a game by accident.
+  inline void selectFirst() { _optionListView->selectFirst(); }
+
  private:
   std::vector<Option> _options;
   std::unique_ptr<OptionListView> _optionListView;

@@ -49,8 +49,10 @@ class Npc final : public Character, public Interactable {
     std::unordered_map<std::string, DroppedItemData> droppedItems;
 
     std::string dialogueTreeJsonFile;
+    std::string friendshipId;  // empty if it's impossible to befriend this npc. See Friendship.h
     Npc::Disposition disposition;
     bool isRespawnable;
+    bool isEssential;  // a party member that the story needs: never dies for good, see recoverFromKnockout()
     bool isRecruitable;
     bool isTradable;
     bool shouldSandbox;
@@ -77,8 +79,10 @@ class Npc final : public Character, public Interactable {
   virtual void showHintUI() override;  // Interactable
   virtual void hideHintUI() override;  // Interactable
 
-  void enable();
-  void disable();
+
+  // An essential party member whose health has dropped to 0 stays down only until the map
+  // changes or the player sleeps. This does nothing if it isn't down.
+  void recoverFromKnockout();
 
   void act(const float delta) { _npcController.update(delta); }
   void onTouchingPivotMarker();
@@ -89,6 +93,7 @@ class Npc final : public Character, public Interactable {
   void onDialogueEnd();
   void beginDialogue();
   void beginTrade();
+  void beginGiving();
 
   bool isPlayerLeaderOfParty() const;
   bool isWaitingForPartyLeader() const;
@@ -102,6 +107,14 @@ class Npc final : public Character, public Interactable {
 
   inline bool isSandboxing() const { return _npcController.isSandboxing(); }
   inline void setSandboxing(const bool sandboxing) { _npcController.setSandboxing(sandboxing); }
+
+  // The hours (e.g. [18, 23), or past midnight [20, 5)) in which this npc is on the map.
+  // They replace setShowDuring*() as long as `condition` holds, see StoryFlags.h
+  void setRoutine(const int beginHour, const int endHour, const std::string& condition) {
+    _routine = Routine{beginHour, endHour, condition};
+  }
+  // Villagers can't walk, so they fade in and out when they come and go.
+  inline bool isFading() const { return _isShownOnMap && _opacity > 0.0f && _opacity < 1.0f; }
 
   inline void setShowDuringDawn(const bool showDuringDawn) { _shouldShowDuringDawn = showDuringDawn; }
   inline void setShowDuringDay(const bool showDuringDay) { _shouldShowDuringDay = showDuringDay; }
@@ -120,17 +133,31 @@ class Npc final : public Character, public Interactable {
   virtual void createHintBubbleFx() override;  // Interactable
   virtual void removeHintBubbleFx() override;  // Interactable
 
+  struct Routine final {
+    int beginHour{};
+    int endHour{};
+    std::string condition;
+  };
+
+  void updatePresence(const float delta);
   bool shouldShowAtCurrentInGameTime(const InGameTime& inGameTime) const;
+  // Whether nothing keeps this npc from leaving the map right now.
+  bool canLeave() const;
+  void enable();
+  void disable();
 
   Npc::Profile _npcProfile;
   DialogueTree _dialogueTree;
   Npc::Disposition _disposition;
   NpcController _npcController;
   bool _isEnabled;
+  bool _isPresenceInitialized{};  // false until the first update on the current map
+  float _opacity{1.0f};
   bool _shouldShowDuringDawn;
   bool _shouldShowDuringDay;
   bool _shouldShowDuringDusk;
   bool _shouldShowDuringNight;
+  std::optional<Routine> _routine;
 
   ax::Sprite* _hintBubbleFxSprite{};
   std::unique_ptr<StatusBar> _floatingHealthBar;

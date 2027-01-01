@@ -42,7 +42,7 @@ void FxManager::createHitFx(const Character* c) {
 Sprite* FxManager::createHintBubbleFx(const b2Body* body,
                                       const string& framesName) {
   if (!body) {
-    return;
+    return nullptr;
   }
 
   const b2Vec2& bodyPos = body->GetPosition();

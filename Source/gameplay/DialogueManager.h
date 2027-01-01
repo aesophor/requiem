@@ -26,6 +26,14 @@ class DialogueManager final : public Controllable {
 
   void update(const float delta);
 
+  // Let the target npc answer with this line, which ends the ongoing dialogue.
+  // The dialogue must be waiting for the player to choose something.
+  void endWithReply(const std::string& line);
+
+  // Drops the ongoing dialogue or narration (if any) at once, without executing its remaining cmds.
+  // Must not be called by the cmds of a dialogue.
+  void reset();
+
   inline ax::Layer* getLayer() const { return _layer; }
   inline Npc* getTargetNpc() const { return _targetNpc; }
   inline Subtitles* getSubtitles() const { return _subtitles.get(); }
@@ -43,7 +51,7 @@ class DialogueManager final : public Controllable {
  private:
   ax::Layer* _layer;
 
-  Npc* _targetNpc;
+  Npc* _targetNpc{};
   std::unique_ptr<Subtitles> _subtitles;
   std::unique_ptr<DialogueMenu> _dialogueMenu;
 

@@ -40,6 +40,10 @@ void TimedLabelService::update(const float delta) {
 }
 
 void TimedLabelService::show(const string& message) {
+  if (_isMuted) {
+    return;
+  }
+
   // If the number of notifications being displayed has surpassed _kMaxLabelCount,
   // then remove the earliest notification.
   if ((int) _labelQueue.size() > _kMaxLabelCount) {

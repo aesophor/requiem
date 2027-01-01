@@ -33,8 +33,14 @@ OptionPane::OptionPane(PauseMenu* pauseMenu)
 
   // Define available Options.
   _options = {{
-    {"Save Game", []() { GameState("quicksave.vgs").save(); }},
-    {"Load Game", []() { GameState("quicksave.vgs").load(); }},
+    {"Save Game", []() { GameState(GameState::kQuickSaveFilePath).save(); }},
+    {"Load Game", [pauseMenu]() {
+      if (GameState(GameState::kQuickSaveFilePath).load()) {
+        pauseMenu->setVisible(false);
+      } else {
+        pauseMenu->getDialog()->showMessage("There is no saved game.");
+      }
+    }},
     {"Options",   []() {}},
     {"Quit",      []() { SceneManager::the().getCurrentScene<GameScene>()->setActive(false); }},
   }};

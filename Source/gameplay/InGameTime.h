@@ -16,6 +16,8 @@ class InGameTime final {
 
   void update(const float delta);
   void fastForward(const int secondsDelta);
+  // Move on to the next time the clock shows the given time, which may be tomorrow.
+  void fastForwardTo(const int hour, const int minute, const int second);
   void runAfter(const int hours, const int minutes, const int seconds, const std::string& cmd);
 
   inline bool isDawn() const { return _hour >= 5 && _hour <= 6; }
@@ -23,12 +25,14 @@ class InGameTime final {
   inline bool isDusk() const { return _hour >= 18 && _hour <= 19; }
   inline bool isNight() const { return _hour > 19 || _hour < 5; }
 
+  inline int getDay() const { return _day; }
   inline int getHour() const { return _hour; }
   inline int getMinute() const { return _minute; }
   inline int getSecond() const { return _second; }
   inline uint64_t getSecondsElapsed() const { return _secondsElapsed; }
   inline const std::vector<DeferredCmd>& getDeferredCmdsMinHeap() const { return _deferredCmdsMinHeap; }
 
+  inline void setDay(const int day) { _day = day; }
   inline void setHour(const int hour) { _hour = hour; }
   inline void setMinute(const int minute) { _minute = minute; }
   inline void setSecond(const int second) { _second = second; }
@@ -58,7 +62,8 @@ class InGameTime final {
   float _updateDeltaThreshold{1.0f / kTimeScale};
   float _accumulatedDelta{};
 
-  // In-game time.
+  // In-game time. The day goes up by one at midnight.
+  int _day{1};
   int _hour{22};
   int _minute{30};
   int _second{};

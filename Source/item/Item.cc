@@ -10,6 +10,7 @@
 #include "item/Consumable.h"
 #include "item/MiscItem.h"
 #include "item/Key.h"
+#include "item/Furniture.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "util/AxUtil.h"
@@ -39,7 +40,9 @@ constexpr float kFloatingDisplacementFactor = 3.0f;
 }  // namespace
 
 unique_ptr<Item> Item::create(const fs::path& jsonFilePath) {
-  if (jsonFilePath.native().find("equipment") != jsonFilePath.native().npos) {
+  if (jsonFilePath.native().find("furniture") != jsonFilePath.native().npos) {
+    return std::make_unique<Furniture>(jsonFilePath);
+  } else if (jsonFilePath.native().find("equipment") != jsonFilePath.native().npos) {
     return std::make_unique<Equipment>(jsonFilePath);
   } else if (jsonFilePath.native().find("consumable") != jsonFilePath.native().npos) {
     return std::make_unique<Consumable>(jsonFilePath);

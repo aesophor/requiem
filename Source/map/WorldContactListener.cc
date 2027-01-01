@@ -2,6 +2,7 @@
 
 #include "WorldContactListener.h"
 
+#include <algorithm>
 #include <limits>
 
 #include <axmol.h>
@@ -228,13 +229,17 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
         }
 
         list<Interactable*>& interactables = c->getInRangeInteractables();
-        if (interactables.size()) {
-          (*interactables.begin())->hideHintUI();
+        // Those which are activated on contact don't need the interact key,
+        // so they must not get in the way of those which do.
+        auto it = interactables.end();
+        if (!i->willInteractOnContact()) {
+          it = std::find_if(interactables.begin(), interactables.end(),
+                            [](const Interactable* other) { return other->willInteractOnContact(); });
         }
-        interactables.emplace_back(i);
+        interactables.insert(it, i);
 
-        if (dynamic_cast<Player*>(c)) {
-          (*interactables.begin())->showHintUI();
+        if (auto player = dynamic_cast<Player*>(c)) {
+          player->updateInteractableHint();
         }
       }
       break;
@@ -403,10 +408,11 @@ void WorldContactListener::EndContact(b2Contact* contact) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
         Interactable* i = reinterpret_cast<Interactable*>(interactableFixture->GetUserData().pointer);
         c->getInRangeInteractables().remove(i);
-        i->hideHintUI();
 
-        if (c->getInRangeInteractables().size()) {
-          c->getInRangeInteractables().front()->showHintUI();
+        // The hints are only for the player.
+        if (auto player = dynamic_cast<Player*>(c)) {
+          i->hideHintUI();
+          player->updateInteractableHint();
         }
       }
       break;

@@ -18,10 +18,10 @@ namespace requiem {
 
 namespace {
 
-constexpr auto kVisibleItemCount = 3;
+constexpr auto kVisibleItemCount = 5;
 constexpr auto kWidth = 0;  // The position of _scrollBar will be updated dynamically
-constexpr auto kHeight = 53;
-constexpr auto kItemGapHeight = 15;
+constexpr auto kHeight = 83;
+constexpr auto kItemGapHeight = DialogueListView::kItemGapHeight;
 
 }  // namespace
 
@@ -43,12 +43,27 @@ void DialogueListView::confirm() {
   auto dialogueMenu = dialogueMgr->getDialogueMenu();
   auto subtitles = dialogueMgr->getSubtitles();
 
+  Npc* targetNpc = dialogueMgr->getTargetNpc();
+  if (targetNpc && targetNpc->getDialogueTree().isGiftNode(getSelectedObject())) {
+    targetNpc->beginGiving();
+    return;
+  }
+
   auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
   bool hasAllCmdsSucceeded = true;
   for (const auto& cmd : getSelectedObject()->getCmds()) {
     if (!console->executeCmd(cmd)) {
       hasAllCmdsSucceeded = false;
     }
+  }
+
+  // A cmd has ended this dialogue by starting a narration or another dialogue.
+  if (!targetNpc || dialogueMgr->getTargetNpc() != targetNpc) {
+    if (targetNpc) {
+      targetNpc->getDialogueTree().update();
+    }
+    dialogueMenu->getLayer()->setVisible(false);
+    return;
   }
 
   const vector<DialogueTree::Node*> children = hasAllCmdsSucceeded ? getSelectedObject()->getChildren()
@@ -67,6 +82,20 @@ void DialogueListView::confirm() {
 
   dialogueMgr->getTargetNpc()->getDialogueTree().update();
   dialogueMenu->getLayer()->setVisible(false);
+}
+
+void DialogueListView::selectFirst() {
+  _current = 0;
+  _firstVisibleIndex = 0;
+  showFrom(_firstVisibleIndex);
+
+  if (!_objects.empty()) {
+    _listViewItems.front()->setSelected(true);
+  }
+}
+
+int DialogueListView::getVisibleItemCount() const {
+  return std::min<int>(_objects.size(), kVisibleItemCount);
 }
 
 void DialogueListView::updatePosition() {

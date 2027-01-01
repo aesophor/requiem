@@ -12,10 +12,10 @@ namespace requiem {
 class KillTargetObjective : public Quest::Objective {
  public:
   KillTargetObjective(const std::string& desc,
-                      const std::string& characterName,
+                      const std::string& targetJsonFilePath,
                       int targetAmount=1)
       : Quest::Objective{Quest::Objective::Type::KILL, desc},
-        _characterName{characterName},
+        _targetJsonFilePath{targetJsonFilePath},
         _targetAmount{targetAmount} {}
   virtual ~KillTargetObjective() = default;
 
@@ -23,13 +23,14 @@ class KillTargetObjective : public Quest::Objective {
     return _currentAmount >= _targetAmount;
   }
 
-  inline const std::string& getCharacterName() const { return _characterName; }
+  inline const std::string& getTargetProfileJsonFilePath() const { return _targetJsonFilePath; }
   inline int getTargetAmount() const { return _targetAmount; }
   inline int getCurrentAmount() const { return _currentAmount; }
+  inline void setCurrentAmount(const int currentAmount) { _currentAmount = currentAmount; }
   inline void incrementCurrentAmount() { _currentAmount++; }
 
  private:
-  const std::string _characterName;
+  const std::string _targetJsonFilePath;
   const int _targetAmount;
   int _currentAmount{};
 };

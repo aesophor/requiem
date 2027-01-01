@@ -29,6 +29,7 @@ constexpr char kLeavePlayerParty[] = "leaveplayerparty";
 constexpr char kPartyMemberWait[] = "partymemberwait";
 constexpr char kPartyMemberWaitAt[] = "partymemberwaitat";
 constexpr char kPartyMemberFollow[] = "partymemberfollow";
+constexpr char kDinnerGuest[] = "dinnerguest";
 constexpr char kTrade[] = "trade";
 constexpr char kKill[] = "kill";
 constexpr char kInteract[] = "interact";
@@ -43,6 +44,16 @@ constexpr char kMoveToPos[] = "movetopos";
 constexpr char kSetPos[] = "setpos";
 constexpr char kRetainBodyIfKilled[] = "retainbodyifkilled";
 constexpr char kResurrect[] = "resurrect";
+constexpr char kSetFlag[] = "setflag";
+constexpr char kAddFlag[] = "addflag";
+constexpr char kCheckFlag[] = "checkflag";
+constexpr char kMarkDaily[] = "markdaily";
+constexpr char kAddFriendship[] = "addfriendship";
+constexpr char kHomeBed[] = "homebed";
+constexpr char kHomeStorage[] = "homestorage";
+constexpr char kCook[] = "cook";
+constexpr char kHomeMusic[] = "homemusic";
+constexpr char kGoHome[] = "gohome";
 
 }  // namespace cmd
 
@@ -50,9 +61,17 @@ class CommandHandler final {
  public:
   bool handle(const std::string& cmd, bool showNotification);
 
+  // Only meaningful if the last call to handle() has returned false.
+  inline const std::string& getLastErrMsg() const { return _errMsg; }
+
+  // Drop the cmds that `delayexec` hasn't executed yet.
+  inline void cancelDelayedCmds() { ++_sessionId; }
+
  private:
   void setSuccess();
   void setError(const std::string& errMsg);
+  // The cmd has worked, but its answer is "no", which isn't an error.
+  void setCheckFailed(const std::string& msg);
 
   // Command handlers.
   void echo(const std::vector<std::string>& args);
@@ -73,6 +92,7 @@ class CommandHandler final {
   void partyMemberWait(const std::vector<std::string>& args);
   void partyMemberWaitAt(const std::vector<std::string>& args);
   void partyMemberFollow(const std::vector<std::string>& args);
+  void dinnerGuest(const std::vector<std::string>& args);
   void trade(const std::vector<std::string>& args);
   void kill(const std::vector<std::string>& args);
   void interact(const std::vector<std::string>& args);
@@ -88,8 +108,20 @@ class CommandHandler final {
   void setPos(const std::vector<std::string>& args);
   void retainBodyIfKilled(const std::vector<std::string>& args);
   void resurrect(const std::vector<std::string>& args);
+  void setFlag(const std::vector<std::string>& args);
+  void addFlag(const std::vector<std::string>& args);
+  void checkFlag(const std::vector<std::string>& args);
+  void markDaily(const std::vector<std::string>& args);
+  void addFriendship(const std::vector<std::string>& args);
+  void homeBed(const std::vector<std::string>& args);
+  void homeStorage(const std::vector<std::string>& args);
+  void cook(const std::vector<std::string>& args);
+  void homeMusic(const std::vector<std::string>& args);
+  void goHome(const std::vector<std::string>& args);
 
+  int _sessionId{};  // see cancelDelayedCmds()
   bool _success{};
+  bool _isCheckFailed{};
   std::string _errMsg;
 };
 

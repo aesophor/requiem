@@ -21,6 +21,9 @@ class Key : public MiscItem {
   explicit Key(const std::filesystem::path& jsonFilePath);
   virtual ~Key() override = default;
 
+  // Without its key, the player may never be able to open a door again.
+  virtual bool isDisposable() const override { return false; }  // Item
+
   inline const Key::Profile& getKeyProfile() const { return _keyProfile; }
 
  private:

@@ -9,7 +9,6 @@
 #include <box2d/box2d.h>
 
 #include "Assets.h"
-#include "Audio.h"
 #include "CallbackManager.h"
 #include "Constants.h"
 #include "character/Npc.h"
@@ -94,6 +93,7 @@ void GameMapManager::update(const float delta) {
   for (const auto& ally : _player->getAllies()) {
     ally->update(delta);
   }
+  _player->getParty()->updateGuest();
 
   _lighting->update();
 }
@@ -128,6 +128,7 @@ void GameMapManager::destroyGameMap() {
   }
 
   if (_gameMap) {
+    SceneManager::the().getCurrentScene<GameScene>()->getHomeDecor()->onGameMapWillBeDestroyed();
     _parallaxLayer->removeAllChildren();
     _layer->removeChild(_gameMap->getTmxTiledMap());
     _gameMap.reset();
@@ -135,9 +136,17 @@ void GameMapManager::destroyGameMap() {
 }
 
 void GameMapManager::doLoadGameMap(const string& tmxMapFilePath) {
-  const string oldBgmFilePath = (_gameMap) ? _gameMap->getBgmFilePath() : "";
-
+  if (_player) {
+    _player->getParty()->beforeMapChanged(tmxMapFilePath);
+  }
   destroyGameMap();
+
+  // The npc that the player last talked to has been freed, unless it's in the party.
+  auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();
+  if (Npc* npc = dialogueMgr->getTargetNpc(); npc && (!_player || !_player->getAllies().contains(npc))) {
+    dialogueMgr->reset();
+  }
+
   _gameMap = std::make_unique<GameMap>(_world.get(), _lighting.get(), tmxMapFilePath);
   _gameMap->createObjects();
   ax_util::addChildWithParentCameraMask(_layer, _gameMap->getTmxTiledMap(), z_order::kTmxTiledMap);
@@ -146,13 +155,14 @@ void GameMapManager::doLoadGameMap(const string& tmxMapFilePath) {
     _player = _gameMap->createPlayer();
     //_lighting->addLightSource(_player.get());
   }
+  _player->getParty()->afterMapChanged();
+
+  SceneManager::the().getCurrentScene<GameScene>()->getHomeDecor()->onGameMapLoaded(*_gameMap);
 
   _lighting->setGameMap(_gameMap.get());
   _lighting->setDarknessOverlaySize(_gameMap->getWidth(), _gameMap->getHeight());
 
-  if (oldBgmFilePath != _gameMap->getBgmFilePath()) {
-    Audio::the().playBgm(_gameMap->getBgmFilePath());
-  }
+  SceneManager::the().getCurrentScene<GameScene>()->getHomeMusic()->updateBgm(*_gameMap);
 }
 
 bool GameMapManager::raycast(const b2Vec2& src, const b2Vec2& dst, const short categoryBitsToStop,

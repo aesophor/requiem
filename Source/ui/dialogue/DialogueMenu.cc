@@ -19,6 +19,7 @@ namespace {
 // See DialogueMenu::updatePosition() and ui/dialogue/Subtitles.cc
 const Vec2 kDialogueMenuBgPos{0, 63};
 const Vec2 kDialogueMenuPos{0, 60};
+constexpr int kMinItemCount = 3;  // these fit in without moving anything
 
 }  // namespace
 
@@ -34,6 +35,17 @@ DialogueMenu::DialogueMenu()
   _dialogueListView->getLayout()->setPosition(kDialogueMenuPos);
   _layer->addChild(_dialogueListView->getLayout());
   _layer->setVisible(false);
+}
+
+void DialogueMenu::updatePosition() {
+  const int numExtraItems = std::max(0, _dialogueListView->getVisibleItemCount() - kMinItemCount);
+  const float extraHeight = numExtraItems * DialogueListView::kItemGapHeight;
+  const float bgHeight = _background->getContentSize().height;
+
+  _background->setPositionY(kDialogueMenuBgPos.y + extraHeight);
+  _background->setScaleY((bgHeight + extraHeight) / bgHeight);
+  _dialogueListView->getLayout()->setPositionY(kDialogueMenuPos.y + extraHeight);
+  _dialogueListView->updatePosition();
 }
 
 void DialogueMenu::handleInput() {

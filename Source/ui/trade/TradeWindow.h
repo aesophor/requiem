@@ -17,7 +17,15 @@ namespace requiem {
 
 class TradeWindow : public Window {
  public:
+  enum class Mode {
+    TRADE,  // items are paid for with gold
+    ALLY,  // items are given away for free
+    STORAGE  // items are moved to/from the chest at home for free
+  };
+
+  // `mode` is TRADE or ALLY, depending on whether the two are allies.
   TradeWindow(Character* buyer, Character* seller);
+  TradeWindow(Character* buyer, Character* seller, const Mode mode);
   virtual ~TradeWindow() = default;
 
   virtual void update(const float delta) override;  // Window
@@ -26,7 +34,8 @@ class TradeWindow : public Window {
 
   void toggleBuySell();
 
-  inline bool isTradingWithAlly() const { return _isTradingWithAlly; }
+  inline Mode getMode() const { return _mode; }
+  inline bool isFree() const { return _mode != Mode::TRADE; }
   inline Character* getBuyer() const { return _buyer; }
   inline Character* getSeller() const { return _seller; }
 
@@ -35,7 +44,7 @@ class TradeWindow : public Window {
   std::unique_ptr<TabView> _tabView;
   std::unique_ptr<TradeListView> _tradeListView;
 
-  bool _isTradingWithAlly;
+  const Mode _mode;
   Character* _buyer;
   Character* _seller;
 };

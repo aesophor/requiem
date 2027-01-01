@@ -45,8 +45,8 @@ TradeListView::TradeListView(TradeWindow* tradeWindow)
     icon->loadTexture(item->getIconPath().native());
     label->setString(item->getName());
 
-    // Display item price if not trading with ally.
-    if (!_tradeWindow->isTradingWithAlly()) {
+    // Display item price unless it's free.
+    if (!_tradeWindow->isFree()) {
       label->setString(string{label->getString()} + string_util::format(" [$%d]", item->getItemProfile().price));
     }
 
@@ -73,6 +73,13 @@ void TradeListView::confirm() {
 
   Character* seller = _tradeWindow->getSeller();
   Character* buyer = _tradeWindow->getBuyer();
+
+  const bool isStoring = _tradeWindow->getMode() == TradeWindow::Mode::STORAGE;
+  if (isStoring ? !item->isStorable() : !item->isDisposable()) {
+    auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
+    notifications->show(isStoring ? "You can't store this." : "You can't give this away.");
+    return;
+  }
 
   if (item->getAmount() == 1) {
     doTrade(buyer, seller, item, 1);
@@ -164,7 +171,7 @@ void TradeListView::doTrade(Character* buyer,
     return;
   }
 
-  if (!_tradeWindow->isTradingWithAlly()) {
+  if (!_tradeWindow->isFree()) {
     if (buyer->getGoldBalance() < price * amount) {
       notifications->show("The buyer doesn't have sufficient amount of gold.");
       return;

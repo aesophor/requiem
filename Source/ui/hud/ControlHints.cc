@@ -68,6 +68,11 @@ ControlHints::ControlHints()
      "Confirm", colorscheme::kWhite},
   };
 
+  _profiles[ControlHints::Profile::PAUSE_MENU_VILLAGERS] = {
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
+     "<Page>", colorscheme::kWhite},
+  };
+
   _profiles[ControlHints::Profile::PAUSE_MENU_OPTIONS] = {
     {{EventKeyboard::KeyCode::KEY_CAPITAL_Q, EventKeyboard::KeyCode::KEY_CAPITAL_E},
      "<Page>", colorscheme::kWhite},
@@ -87,6 +92,69 @@ ControlHints::ControlHints()
       "Confirm", colorscheme::kWhite},
   };
 
+  _profiles[ControlHints::Profile::COOKING] = {
+    {{EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
+     "Select", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Cook", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Close", colorscheme::kWhite},
+  };
+
+  _profiles[ControlHints::Profile::DECORATE_SELECT] = {
+    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
+     "Select", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Move", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_X},
+     "Put away", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Done", colorscheme::kWhite},
+  };
+
+  _profiles[ControlHints::Profile::DECORATE_SELECT_FIXED] = {
+    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
+     "Select", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Move", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Done", colorscheme::kWhite},
+  };
+
+  _profiles[ControlHints::Profile::DECORATE_HOLD_FLOOR] = {
+    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW},
+     "Move", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_F},
+     "Flip", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Place", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Cancel", colorscheme::kWhite},
+  };
+
+  _profiles[ControlHints::Profile::DECORATE_HOLD_WALL] = {
+    {{EventKeyboard::KeyCode::KEY_LEFT_ARROW, EventKeyboard::KeyCode::KEY_RIGHT_ARROW, EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
+     "Move", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_CAPITAL_F},
+     "Flip", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Place", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Cancel", colorscheme::kWhite},
+  };
 
   for (auto profile : _profiles) {
     for (auto& hint : profile) {

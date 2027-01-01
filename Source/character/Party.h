@@ -45,6 +45,18 @@ class Party final {
                         const float y);
   void removeWaitingMember(const std::string& characterJsonFilePath);
 
+  // Let a member spend the evening at (x, y) as a guest, no matter where it is now. It goes back
+  // to what it did before (following the leader, or waiting somewhere) once the leader sleeps or
+  // leaves that map, or when the day is over.
+  void inviteGuest(Character* targetCharacter,
+                   const std::string& tmxMapFilePath,
+                   const float x,
+                   const float y);
+  void sendGuestBack();
+  void updateGuest();
+  void beforeMapChanged(const std::string& newTmxMapFilePath);
+  void afterMapChanged();
+
   std::optional<Party::WaitingLocationInfo>
   getWaitingMemberLocationInfo(const std::string& characterJsonFilePath) const;
 
@@ -63,10 +75,20 @@ class Party final {
   void addMember(std::shared_ptr<Character> character);
   std::shared_ptr<Character> removeMember(Character* character);
 
+  struct Guest {
+    std::string characterJsonFilePath;
+    std::optional<WaitingLocationInfo> prevLocationInfo;  // empty if it was following the leader
+    int day{};
+  };
+
+  void showGuest();
+
   // `_leader` will NOT be in `_members`.
   Character* _leader{};
   std::unordered_set<std::shared_ptr<Character>> _members;
   std::unordered_map<std::string, Party::WaitingLocationInfo> _waitingMembersLocationInfos;
+  // While being a guest, a member is also a waiting member. This isn't saved.
+  std::optional<Guest> _guest;
 };
 
 }  // namespace requiem

@@ -22,9 +22,14 @@ class DialogueListView final : public ListView<Dialogue*> {
 
   virtual void confirm() override;  // ListView<Dialogue*>
 
+  void selectFirst();
+  int getVisibleItemCount() const;
+
   // Update the position and size of DialogueListView
   // See ui/dialogue/DialogueMenu.cc and ui/dialogue/Subtitles.cc
   void updatePosition();
+
+  static inline constexpr auto kItemGapHeight = 15;
 
  private:
   DialogueMenu* _dialogueMenu;

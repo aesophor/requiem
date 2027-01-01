@@ -28,7 +28,7 @@ unordered_map<EventKeyboard::KeyCode, string> keyMap;
 namespace requiem::keycode_util {
 
 void init() {
-  ::keyMap[EventKeyboard::KeyCode::KEY_BACK] = "BACK";
+  ::keyMap[EventKeyboard::KeyCode::KEY_ESCAPE] = "ESC";
   ::keyMap[EventKeyboard::KeyCode::KEY_BACKSPACE] = "BACKSPACE";
   ::keyMap[EventKeyboard::KeyCode::KEY_TAB] = "TAB";
   ::keyMap[EventKeyboard::KeyCode::KEY_BACK_TAB] = "BACKTAB";

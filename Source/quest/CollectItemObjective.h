@@ -20,6 +20,7 @@ class CollectItemObjective : public Quest::Objective {
   virtual ~CollectItemObjective() = default;
 
   virtual bool isCompleted() const override;
+  int getCurrentAmount() const;
 
   inline const std::string& getItemJsonFilePath() const { return _itemJsonFilePath; }
   inline int getAmount() const { return _amount; }

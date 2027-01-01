@@ -10,8 +10,12 @@ using namespace std;
 namespace requiem {
 
 bool CollectItemObjective::isCompleted() const {
+  return getCurrentAmount() >= _amount;
+}
+
+int CollectItemObjective::getCurrentAmount() const {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
-  return gmMgr->getPlayer()->getItemAmount(_itemJsonFilePath) >= _amount;
+  return gmMgr->getPlayer()->getItemAmount(_itemJsonFilePath);
 }
 
 }  // namespace requiem

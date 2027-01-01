@@ -18,7 +18,13 @@ class GameState final {
       _allocator{_json.GetAllocator()} {}
 
   void save();
-  void load();
+  // @return false, and nothing has changed, if there's no save file or it's unusable
+  bool load();
+
+  // Whether load() would find a usable save file.
+  static bool canLoad(const fs::path& saveFilePath);
+
+  static inline const fs::path kQuickSaveFilePath = "quicksave.vgs";
 
   inline const fs::path& getSaveFilePath() const { return _saveFilePath; }
 
@@ -49,6 +55,24 @@ class GameState final {
 
   rapidjson::Value serializeLatestNpcDialogueTrees() const;
   void deserializeLatestNpcDialogueTrees(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeStoryFlags() const;
+  void deserializeStoryFlags(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeFriendship() const;
+  void deserializeFriendship(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeHomeStorage() const;
+  void deserializeHomeStorage(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeMeal() const;
+  void deserializeMeal(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeHomeDecor() const;
+  void deserializeHomeDecor(const rapidjson::Value& obj) const;
+
+  rapidjson::Value serializeHomeMusic() const;
+  void deserializeHomeMusic(const rapidjson::Value& obj) const;
 
   rapidjson::Value serializeHotkeys() const;
   void deserializeHotkeys(const rapidjson::Value& obj) const;

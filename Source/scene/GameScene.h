@@ -16,8 +16,14 @@
 #include "Controllable.h"
 #include "FxManager.h"
 #include "gameplay/DialogueManager.h"
+#include "gameplay/Friendship.h"
+#include "gameplay/HomeDecor.h"
+#include "gameplay/HomeMusic.h"
+#include "gameplay/HomeStorage.h"
 #include "gameplay/InGameTime.h"
+#include "gameplay/RestManager.h"
 #include "gameplay/RoomRentalTracker.h"
+#include "gameplay/StoryFlags.h"
 #include "input/HotkeyManager.h"
 #include "input/InputManager.h"
 #include "map/GameMapManager.h"
@@ -37,7 +43,7 @@ namespace requiem {
 class GameScene final : public ax::Scene, public Controllable {
  public:
   CREATE_FUNC(GameScene);
-  virtual ~GameScene() override = default;
+  virtual ~GameScene() override;
 
   virtual bool init() override;  // ax::Scene
   virtual void update(const float delta) override;  // ax::Scene
@@ -70,8 +76,18 @@ class GameScene final : public ax::Scene, public Controllable {
   inline AfterImageFxManager* getAfterImageFxManager() const { return _afterImageFxManager.get(); }
   inline InGameTime* getInGameTime() const { return _inGameTime.get(); }
   inline RoomRentalTracker* getRoomRentalTracker() const { return _roomRentalTracker.get(); }
+  inline StoryFlags* getStoryFlags() const { return _storyFlags.get(); }
+  inline Friendship* getFriendship() const { return _friendship.get(); }
+  inline RestManager* getRestManager() const { return _restManager.get(); }
+  inline HomeStorage* getHomeStorage() const { return _homeStorage.get(); }
+  inline HomeDecor* getHomeDecor() const { return _homeDecor.get(); }
+  inline HomeMusic* getHomeMusic() const { return _homeMusic.get(); }
 
  private:
+  void updateWhileDecorating(const float delta);
+  void updateCamera(const float delta);
+  int resolveVirtualFlag(const std::string& name) const;  // see StoryFlags.h
+
   bool _isActive;
   bool _isTerminating;
 
@@ -98,6 +114,12 @@ class GameScene final : public ax::Scene, public Controllable {
   std::unique_ptr<PauseMenu> _pauseMenu;
   std::unique_ptr<InGameTime> _inGameTime;
   std::unique_ptr<RoomRentalTracker> _roomRentalTracker;
+  std::unique_ptr<StoryFlags> _storyFlags;
+  std::unique_ptr<Friendship> _friendship;
+  std::unique_ptr<RestManager> _restManager;
+  std::unique_ptr<HomeStorage> _homeStorage;
+  std::unique_ptr<HomeDecor> _homeDecor;
+  std::unique_ptr<HomeMusic> _homeMusic;
 };
 
 }  // namespace requiem

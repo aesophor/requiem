@@ -46,4 +46,11 @@ void OptionListView::confirm() {
   dialog->show();
 }
 
+void OptionListView::selectFirst() {
+  _current = 0;
+  _firstVisibleIndex = 0;
+  showFrom(_firstVisibleIndex);
+  _listViewItems.front()->setSelected(true);
+}
+
 }  // namespace requiem

@@ -6,6 +6,7 @@
 
 #include "Assets.h"
 #include "Audio.h"
+#include "gameplay/GameState.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "ui/Colorscheme.h"
@@ -37,6 +38,13 @@ bool MainMenuScene::init() {
   }
   _current = 0;
   _labels[_current]->setTextColor(requiem::colorscheme::kRed);
+
+  // Initialize the label that is shown if there's nothing to load.
+  _noSaveLabel = Label::createWithTTF("There is no saved game.", string{assets::kRegularFont}, assets::kRegularFontSize);
+  _noSaveLabel->getFontAtlas()->setAliasTexParameters();
+  _noSaveLabel->setPosition(winSize.width / 2, winSize.height / 2);
+  _noSaveLabel->setVisible(false);
+  addChild(_noSaveLabel);
 
   // Initialize footer labels.
   Label* copyrightLabel = Label::createWithTTF(_kCopyrightStr, string{assets::kBoldFont}, assets::kRegularFontSize);
@@ -86,10 +94,15 @@ void MainMenuScene::handleInput() {
         break;
       }
       case Option::LOAD_GAME: {
+        if (!GameState::canLoad(GameState::kQuickSaveFilePath)) {
+          _noSaveLabel->setVisible(true);
+          break;
+        }
+        _noSaveLabel->setVisible(false);
         Audio::the().stopBgm();
         InputManager::the().deactivate();
         SceneManager::the().pushScene(GameScene::create());
-        SceneManager::the().getCurrentScene<GameScene>()->loadGame("quicksave.vgs");
+        SceneManager::the().getCurrentScene<GameScene>()->loadGame(GameState::kQuickSaveFilePath);
         break;
       }
       case Option::OPTIONS:

@@ -51,6 +51,7 @@ class ListView {
   void hideScrollBar();
 
   T getSelectedObject() const;
+  inline const std::deque<T>& getObjects() const { return _objects; }
   ax::ui::Layout* getLayout() const { return _layout; }
   ax::Size getContentSize() const;
 
@@ -222,6 +223,9 @@ void ListView<T>::setObjects(const ContainerType<T>& objects) {
     _current = static_cast<int>(_objects.size() - 1);
     _firstVisibleIndex = std::max(0, _current - (_visibleItemCount - 1));
   }
+  // There may be fewer objects than before, so don't stay scrolled past the end.
+  _firstVisibleIndex = std::min(_firstVisibleIndex,
+                                std::max(0, static_cast<int>(_objects.size()) - _visibleItemCount));
 
   showFrom(_firstVisibleIndex);
 
@@ -252,6 +256,11 @@ ax::Size ListView<T>::getContentSize() const {
   ax::Size retSize = {.0, .0};
 
   for (const auto& listViewItem : _listViewItems) {
+    // Those which aren't in use still have the text of older objects.
+    if (!listViewItem->getLayout()->isVisible()) {
+      continue;
+    }
+
     // The width of each listViewItem can be approximated by the following formula:
     // listViewItemWidth = std::max(iconWidth + labelWidth, backgroundWidth);
     auto iconSize = listViewItem->getIcon()->getContentSize();

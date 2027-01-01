@@ -68,22 +68,24 @@ bool Player::showOnMap(float x, float y) {
 
 void Player::onKilled() {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
-  const bool isInBossFight = gmMgr->getGameMap()->isInBossFight();
-  const bool isGameOverOnPlayerKilled = gmMgr->getGameMap()->isGameOverOnPlayerKilled();
+  auto gameMap = gmMgr->getGameMap();
+  const bool isGameOver = !gameMap->isInBossFight() || gameMap->isGameOverOnPlayerKilled();
 
   Character::onKilled();
-  if (!isInBossFight || isGameOverOnPlayerKilled) {
+  gameMap->onCharacterKilled(this);
+  if (isGameOver) {
     SceneManager::the().getCurrentScene<GameScene>()->setActive(false);
   }
 }
 
 bool Player::inflictDamage(Character* target, int damage) {
+  const bool wasSetToKill = target && target->isSetToKill();
   if (!Character::inflictDamage(target, damage)) {
     VGLOG(LOG_ERR, "Failed to inflict damage to target: [%p].", target);
     return false;
   }
 
-  if (target->isSetToKill()) {
+  if (!wasSetToKill && target->isSetToKill()) {
     auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
     notifications->show(string_util::format("Acquired %d exp", target->getCharacterProfile().exp));
 
@@ -102,7 +104,7 @@ bool Player::receiveDamage(Character* source, int damage) {
   }
 
   _isInvincible = true;
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId){
+  runAfter([this](const CallbackManager::CallbackId){
     _isInvincible = false;
   }, 1.0f);
 
@@ -124,6 +126,7 @@ bool Player::addItem(shared_ptr<Item> item, int amount) {
       string_util::format("Acquired item: %s (%d).", item->getName().c_str(), amount) :
       string_util::format("Acquired item: %s.", item->getName().c_str()));
 
+  _questBook.update(Quest::Objective::Type::COLLECT);
   return true;
 }
 
@@ -156,11 +159,6 @@ void Player::unequip(Equipment::Type equipmentType, bool audio) {
   hud->updateEquippedWeapon();
 }
 
-void Player::pickupItem(Item* item) {
-  Character::pickupItem(item);
-  _questBook.update(Quest::Objective::Type::COLLECT);
-}
-
 void Player::interact(Interactable* target) {
   Character::interact(target);
 
@@ -189,6 +187,37 @@ void Player::handleInput() {
   _playerController.handleInput();
 }
 
+Interactable* Player::getAvailableInteractable() const {
+  for (auto interactable : _inRangeInteractables) {
+    if (interactable->isAvailable()) {
+      return interactable;
+    }
+  }
+  return nullptr;
+}
+
+void Player::updateInteractableHint() {
+  for (auto interactable : _inRangeInteractables) {
+    interactable->hideHintUI();
+  }
+  if (auto interactable = getAvailableInteractable()) {
+    interactable->showHintUI();
+  }
+}
+
+void Player::restoreFully() {
+  _characterProfile.health = _characterProfile.fullHealth;
+  _characterProfile.stamina = _characterProfile.fullStamina;
+  _characterProfile.magicka = _characterProfile.fullMagicka;
+
+  auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
+  hud->updateStatusBars();
+}
+
+bool Player::placeFurniture(Furniture* furniture) {
+  return SceneManager::the().getCurrentScene<GameScene>()->getHomeDecor()->startPlacing(*furniture);
+}
+
 void Player::updateKillTargetObjectives(Character* killedCharacter) {
   if (!killedCharacter->isSetToKill()) {
     return;
@@ -196,7 +225,7 @@ void Player::updateKillTargetObjectives(Character* killedCharacter) {
 
   for (auto quest : _questBook.getInProgressQuests()) {
     auto ko = dynamic_cast<KillTargetObjective*>(quest->getCurrentStage().objective.get());
-    if (ko && ko->getCharacterName() == killedCharacter->getCharacterProfile().name) {
+    if (ko && ko->getTargetProfileJsonFilePath() == killedCharacter->getCharacterProfile().jsonFilePath) {
       ko->incrementCurrentAmount();
     }
   }

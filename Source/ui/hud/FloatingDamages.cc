@@ -80,6 +80,13 @@ void FloatingDamages::show(Character* character, int damage) {
   ax_util::addChildWithParentCameraMask(_layer, dmg.label);
 }
 
+void FloatingDamages::highlightLatest(Character* character) {
+  const auto it = _damageMap.find(character);
+  if (it != _damageMap.end() && !it->second.empty()) {
+    it->second.back().label->setTextColor(colorscheme::kGold);
+  }
+}
+
 FloatingDamages::DamageLabel::DamageLabel(const string& text, const float lifetime)
     : label{Label::createWithTTF(text, string{kRegularFont}, kRegularFontSize)},
       lifetime{lifetime} {

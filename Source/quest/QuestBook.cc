@@ -24,27 +24,45 @@ QuestBook::QuestBook() {
 }
 
 void QuestBook::update(Quest::Objective::Type objectiveType) {
-  auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
-
   VGLOG(LOG_INFO, "Updating quests");
-  for (const auto quest : _inProgressQuests) {
-    if (quest->getCurrentStage().objective->getObjectiveType() != objectiveType) {
+
+  // The cmds of a stage may start or complete other quests, so iterate over a copy.
+  const vector<Quest*> quests = _inProgressQuests;
+  for (const auto quest : quests) {
+    if (!isInProgress(quest) ||
+        quest->getCurrentStage().objective->getObjectiveType() != objectiveType) {
       continue;
     }
 
-    while (!quest->isCompleted() && quest->getCurrentStage().objective->isCompleted()) {
-      quest->advanceStage();
-
-      if (quest->isCompleted()) {
-        markCompleted(quest);
-      } else {
-        questHints->show(quest->getCurrentStage().objective->getDesc());
-      }
+    while (isInProgress(quest) && quest->getCurrentStage().objective->isCompleted()) {
+      moveToStage(quest, quest->getCurrentStageIdx() + 1);
     }
   }
 }
 
-bool QuestBook::reset() {
+bool QuestBook::isInProgress(const Quest* quest) const {
+  return std::find(_inProgressQuests.begin(), _inProgressQuests.end(), quest) != _inProgressQuests.end();
+}
+
+void QuestBook::moveToStage(Quest* quest, const int stageIdx) {
+  const Quest::Stage& prevStage = quest->getCurrentStage();
+
+  // Move on before executing the cmds, since they may refer to this quest too.
+  if (stageIdx >= static_cast<int>(quest->getQuestProfile().stages.size())) {
+    markCompleted(quest);
+  } else {
+    quest->setCurrentStageIdx(stageIdx);
+    auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
+    questHints->show(quest->getCurrentStage().objective->getDesc());
+  }
+
+  auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
+  for (const auto& cmd : prevStage.cmds) {
+    console->executeCmd(cmd);
+  }
+}
+
+void QuestBook::reset() {
   _questMapper.clear();
   _inProgressQuests.clear();
   _completedQuests.clear();
@@ -56,6 +74,10 @@ bool QuestBook::reset() {
 
   string line;
   while (std::getline(fin, line)) {
+    string_util::strip(line);
+    if (line.empty()) {
+      continue;
+    }
     const fs::path path = fs::path{line}.lexically_normal();
     _questMapper[path] = std::make_unique<Quest>(path);
   }
@@ -74,8 +96,7 @@ bool QuestBook::startQuest(Quest* quest) {
     return false;
   }
 
-  const auto it = std::find(_inProgressQuests.begin(), _inProgressQuests.end(), quest);
-  if (it != _inProgressQuests.end()) {
+  if (isInProgress(quest)) {
     VGLOG(LOG_ERR, "Failed to start quest [%s], quest has already started.",
                    quest->getQuestProfile().jsonFilePath.c_str());
     return false;
@@ -83,18 +104,19 @@ bool QuestBook::startQuest(Quest* quest) {
 
   // Add this quest to _inProgressQuests.
   _inProgressQuests.push_back(quest);
-  quest->advanceStage();
+  quest->setCurrentStageIdx(0);
 
   auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
   questHints->show("Started: " + quest->getQuestProfile().title);
   questHints->show(quest->getCurrentStage().objective->getDesc());
 
+  // The player may already have the items to collect.
+  update(Quest::Objective::Type::COLLECT);
   return true;
 }
 
 bool QuestBook::setStage(Quest* quest, const int stageIdx) {
-  auto it = std::find(_inProgressQuests.begin(), _inProgressQuests.end(), quest);
-  if (it == _inProgressQuests.end()) {
+  if (!isInProgress(quest)) {
     VGLOG(LOG_ERR, "Failed to set stage of quest [%s], quest has not started.",
                    quest->getQuestProfile().jsonFilePath.c_str());
     return false;
@@ -106,21 +128,14 @@ bool QuestBook::setStage(Quest* quest, const int stageIdx) {
     return true;
   }
 
-  const Quest::Stage& prevStage = quest->getCurrentStage();
-  auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
-  for (const auto& cmd : prevStage.cmds) {
-    console->executeCmd(cmd);
+  if (stageIdx < static_cast<int>(quest->getQuestProfile().stages.size())) {
+    auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
+    questHints->show("Completed: " + quest->getCurrentStage().objective->getDesc());
   }
+  moveToStage(quest, stageIdx);
 
-  if (stageIdx >= static_cast<int>(quest->getQuestProfile().stages.size())) {
-    return markCompleted(quest);
-  }
-
-  auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
-  quest->setCurrentStageIdx(stageIdx);
-  questHints->show("Completed: " + prevStage.objective->getDesc());
-  questHints->show(quest->getCurrentStage().objective->getDesc());
-
+  // The player may already have the items to collect.
+  update(Quest::Objective::Type::COLLECT);
   return true;
 }
 
@@ -134,6 +149,7 @@ bool QuestBook::markCompleted(Quest* quest) {
 
   _inProgressQuests.erase(std::remove(_inProgressQuests.begin(), _inProgressQuests.end(), quest), _inProgressQuests.end());
   _completedQuests.push_back(quest);
+  quest->setCurrentStageIdx(static_cast<int>(quest->getQuestProfile().stages.size()));
 
   auto questHints = SceneManager::the().getCurrentScene<GameScene>()->getQuestHints();
   questHints->show("Completed: " + quest->getQuestProfile().title);

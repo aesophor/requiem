@@ -3,6 +3,7 @@
 #include "GameScene.h"
 
 #include "Assets.h"
+#include "Audio.h"
 #include "CallbackManager.h"
 #include "Constants.h"
 #include "character/Player.h"
@@ -15,12 +16,27 @@
 #include "util/KeyCodeUtil.h"
 #include "util/RandUtil.h"
 #include "util/Logger.h"
+#include "util/StringUtil.h"
 
 using namespace std;
 using namespace requiem::assets;
 USING_NS_AX;
 
 namespace requiem {
+
+namespace {
+
+constexpr char kRiversideMapDir[] = "Map/Riverside/";
+constexpr char kJoannaJson[] = "Data/character/joanna.json";
+
+}  // namespace
+
+GameScene::~GameScene() {
+  // The application may be closed without quitting the game first.
+  if (_gameMapManager && _gameMapManager->getGameMap()) {
+    quit();
+  }
+}
 
 bool GameScene::init() {
   if (!Scene::init()) {
@@ -161,6 +177,25 @@ bool GameScene::init() {
   // Initialize room rental tracker.
   _roomRentalTracker = std::make_unique<RoomRentalTracker>();
 
+  // Initialize story flags.
+  _storyFlags = std::make_unique<StoryFlags>();
+  _storyFlags->setVirtualFlagResolver([this](const string& name) { return resolveVirtualFlag(name); });
+
+  // Initialize friendship.
+  _friendship = std::make_unique<Friendship>();
+
+  // Initialize rest manager.
+  _restManager = std::make_unique<RestManager>();
+
+  // Initialize home storage.
+  _homeStorage = std::make_unique<HomeStorage>();
+
+  // Initialize home decor.
+  _homeDecor = std::make_unique<HomeDecor>();
+
+  // Initialize home music.
+  _homeMusic = std::make_unique<HomeMusic>();
+
   // Initialize box2d debug draw.
   uint32 flags = 0;
   flags += 1 * b2Draw::e_shapeBit;
@@ -190,7 +225,10 @@ void GameScene::update(const float delta) {
     }
     _shade->getImageView()->runAction(Sequence::createWithTwoActions(
         FadeIn::create(Shade::kFadeInSec * 5),
-        CallFunc::create([]() { SceneManager::the().popScene(); })
+        CallFunc::create([]() {
+          SceneManager::the().popScene();
+          Audio::the().playBgm(assets::kMainThemeBgm);
+        })
     ));
     _isTerminating = true;
     return;
@@ -203,6 +241,12 @@ void GameScene::update(const float delta) {
   handleInput();
 
   if (_pauseMenu->isVisible()) {
+    return;
+  }
+
+  // The world stands still while the player is decorating the house.
+  if (_homeDecor->isDecorating()) {
+    updateWhileDecorating(delta);
     return;
   }
 
@@ -219,23 +263,77 @@ void GameScene::update(const float delta) {
   _notifications->update(delta);
   _questHints->update(delta);
   _dialogueManager->update(delta);
+  _friendship->update();
   _console->update(delta);
   _windowManager->update(delta);
+  _homeDecor->update(delta);
 
   if (_drawBox2D->isVisible()) {
     _drawBox2D->clear();
     _gameMapManager->getWorld()->DebugDraw();
   }
 
+  updateCamera(delta);
+}
+
+void GameScene::updateWhileDecorating(const float delta) {
+  // Nobody moves, but let them come to rest.
+  auto player = _gameMapManager->getPlayer();
+  player->Character::update(delta);
+  for (auto ally : player->getAllies()) {
+    if (ally->getBody()) {
+      ally->Character::update(delta);
+    }
+  }
+
+  _floatingDamages->update(delta);
+  _notifications->update(delta);
+  _questHints->update(delta);
+  _console->update(delta);
+  _homeDecor->update(delta);
+
+  updateCamera(delta);
+}
+
+void GameScene::updateCamera(const float delta) {
   camera_util::lerpToTarget(_gameCamera, _gameMapManager->getPlayer()->getBody()->GetPosition());
   camera_util::boundCamera(_gameCamera, _gameMapManager->getGameMap());
   camera_util::updateShake(_gameCamera, delta);
+}
+
+int GameScene::resolveVirtualFlag(const string& name) const {
+  static const string kHeartsPrefix = "hearts_";
+  static const string kTodayPrefix = "today_";
+
+  if (name == "day") {
+    return _inGameTime->getDay();
+  } else if (name == "hour") {
+    return _inGameTime->getHour();
+  } else if (name == "in_riverside") {
+    const auto gameMap = _gameMapManager->getGameMap();
+    return gameMap && string_util::startsWith(gameMap->getTmxTiledMapFilePath(), kRiversideMapDir);
+  } else if (name == "joanna_following") {
+    const auto player = _gameMapManager->getPlayer();
+    return player && player->getParty()->hasMember(kJoannaJson) &&
+           !player->getParty()->getWaitingMemberLocationInfo(kJoannaJson);
+  } else if (name.starts_with(kHeartsPrefix)) {
+    return _friendship->getHearts(name.substr(kHeartsPrefix.size()));
+  } else if (name.starts_with(kTodayPrefix)) {
+    return _friendship->isMarkedToday(name.substr(kTodayPrefix.size()));
+  }
+
+  VGLOG(LOG_ERR, "Unknown virtual flag: [%s].", name.c_str());
+  return 0;
 }
 
 void GameScene::handleInput() {
   // First thing first: If there is a specialOnKeyPressed Event Listener, then we should simply
   // let it do its job, and return immediately so that we won't interfere with it.
   if (InputManager::the().hasSpecialOnKeyPressed()) {
+    return;
+  }
+
+  if (_restManager->isResting()) {
     return;
   }
 
@@ -246,12 +344,22 @@ void GameScene::handleInput() {
     return;
   }
 
+  if (_homeDecor->isDecorating() && _windowManager->isEmpty()) {
+    if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_GRAVE)) {
+      _console->setVisible(true);
+    } else {
+      _homeDecor->handleInput();
+    }
+    return;
+  }
+
   if (IS_KEY_JUST_PRESSED(EventKeyboard::KeyCode::KEY_ESCAPE)) {
     if (!_windowManager->isEmpty()) {
       _windowManager->pop();
       return;
     }
-    if (_dialogueManager->getSubtitles()->isOngoing()) {
+    // A narration may have started underneath the pause menu, and it can't go on until the menu is closed.
+    if (!_pauseMenu->isVisible() && _dialogueManager->getSubtitles()->isOngoing()) {
       return;
     }
     if (_gameMapManager->isLoadingGameMap()) {
@@ -302,6 +410,10 @@ void GameScene::loadGame(const string& gameSaveFilePath) {
 
 void GameScene::quit() {
   _gameMapManager->destroyGameMap();
+
+  // The bodies of the player and the party are destroyed along with this scene. By then
+  // their characters are half-destroyed, and this is no longer the current scene.
+  _gameMapManager->getWorld()->SetContactListener(nullptr);
 }
 
 }  // namespace requiem

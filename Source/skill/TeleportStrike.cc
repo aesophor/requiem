@@ -89,11 +89,15 @@ void TeleportStrike::activate() {
     return;
   }
 
-  CallbackManager::the().runAfter([this, target, targetPos, teleportDestPos](const CallbackManager::CallbackId) {
-    const b2Vec2 thisPos = _user->getBody()->GetPosition();
+  _user->runAfter([this, targetPos, teleportDestPos](const CallbackManager::CallbackId) {
+    if (!_user->getBody()) {  // killed in the meantime
+      _user->removeActiveSkillInstance(this);
+      return;
+    }
+
     _user->setFacingRight(teleportDestPos->x < targetPos.x);
 
-    CallbackManager::the().runAfter([this, target](const CallbackManager::CallbackId) {
+    _user->runAfter([this](const CallbackManager::CallbackId) {
       _user->attack(Character::State::ATTACKING_FORWARD, _user->getCharacterProfile().forwardAttackNumTimesInflictDamage);
     }, 0.1f);
 
@@ -102,10 +106,12 @@ void TeleportStrike::activate() {
     _user->setInvincible(true);
     _user->enableAfterImageFx(ax::Color3B{0xa6, 0x53, 0x72});
 
-    CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+    _user->runAfter([this](const CallbackManager::CallbackId) {
       _user->disableAfterImageFx();
       _user->setInvincible(false);
-      _user->getBody()->SetAwake(true);
+      if (_user->getBody()) {
+        _user->getBody()->SetAwake(true);
+      }
       _user->removeActiveSkillInstance(this);
     }, _user->getAnimationDuration(Character::State::ATTACKING_FORWARD));
   }, _skillProfile.framesDuration);

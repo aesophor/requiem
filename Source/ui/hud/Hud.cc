@@ -8,6 +8,7 @@
 #include "item/Equipment.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "util/AxUtil.h"
 
 #define HUD_X 75
 #define HUD_Y ax::Director::getInstance()->getWinSize().height - 40
@@ -26,13 +27,23 @@ Hud::Hud()
       _equippedWeaponBg{ui::ImageView::create(string{kEquippedWeaponBg})},
       _equippedWeapon{ui::ImageView::create()},
       _equippedWeaponDescBg{ui::ImageView::create(string{kEquippedWeaponDescBg})},
-      _equippedWeaponDesc{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)} {
+      _equippedWeaponDesc{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)},
+      _mealIcon{ui::ImageView::create(string{kMealIcon})},
+      _mealName{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)} {
   _equippedWeaponBg->setPosition({-20, -15});
   _equippedWeaponDescBg->setPosition({33, -25});
 
   _equippedWeaponDesc->getFontAtlas()->setAliasTexParameters();
   _equippedWeaponDesc->setAnchorPoint({0, 0});
   _equippedWeaponDesc->setPosition({5.0f, -30.f});
+
+  _mealIcon->setPosition({75.0f, -24.0f});
+  _mealIcon->setVisible(false);
+  ax_util::setAliasTexParameters(_mealIcon);
+
+  _mealName->getFontAtlas()->setAliasTexParameters();
+  _mealName->setAnchorPoint({0, 0});
+  _mealName->setPosition({83.0f, -30.0f});
 
   _magickaBar->getLayout()->setPositionY(_magickaBar->getLayout()->getPositionY() - 6.0f);
   _staminaBar->getLayout()->setPositionY(_staminaBar->getLayout()->getPositionY() - 12.0f);
@@ -45,6 +56,8 @@ Hud::Hud()
   _layer->addChild(_staminaBar->getLayout());
   _layer->addChild(_equippedWeaponDescBg);
   _layer->addChild(_equippedWeaponDesc);
+  _layer->addChild(_mealIcon);
+  _layer->addChild(_mealName);
 }
 
 void Hud::updateEquippedWeapon() {
@@ -71,6 +84,14 @@ void Hud::updateStatusBars() {
   _healthBar->update(profile.health, profile.fullHealth);
   _magickaBar->update(profile.magicka, profile.fullMagicka);
   _staminaBar->update(profile.stamina, profile.fullStamina);
+}
+
+void Hud::updateMeal() {
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  const auto& meal = gmMgr->getPlayer()->getMeal();
+
+  _mealIcon->setVisible(meal.has_value());
+  _mealName->setString(meal ? meal->name : "");
 }
 
 }  // namespace requiem

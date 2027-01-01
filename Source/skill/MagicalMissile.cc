@@ -86,7 +86,7 @@ void MagicalMissile::update(const float delta) {
 }
 
 int MagicalMissile::getDamage() const {
-  return _skillProfile.physicalDamage + _skillProfile.magicalDamage;
+  return _user->getMagicDamage(_skillProfile.physicalDamage + _skillProfile.magicalDamage);
 }
 
 void MagicalMissile::onHit(Character* target) {
@@ -114,7 +114,7 @@ void MagicalMissile::onHit(Character* target) {
     _user->inflictDamage(target, getDamage());
 
     target->setStunned(true);
-    CallbackManager::the().runAfter([target](const CallbackManager::CallbackId) {
+    target->runAfter([target](const CallbackManager::CallbackId) {
       target->setStunned(false);
     }, 2.0f);
   }
@@ -140,8 +140,12 @@ void MagicalMissile::activate() {
 
   _user->getCharacterProfile().magicka += _skillProfile.deltaMagicka;
 
-  CallbackManager::the().runAfter([this](const CallbackManager::CallbackId) {
+  _user->runAfter([this](const CallbackManager::CallbackId) {
     shared_ptr<Skill> activeCopy = _user->getActiveSkillInstance(this);
+    if (!_user->getBody()) {  // killed while casting
+      _user->removeActiveSkillInstance(this);
+      return;
+    }
     auto actor = std::dynamic_pointer_cast<DynamicActor>(activeCopy);
     if (!actor) {
       VGLOG(LOG_ERR, "Failed to copy skill: [%s].", _skillProfile.name.c_str());

@@ -22,7 +22,7 @@ class QuestBook final {
 
   void update(const Quest::Objective::Type objectiveType);
 
-  bool reset();
+  void reset();
   bool unlockQuest(Quest* quest);
   bool startQuest(Quest* quest);
   bool setStage(Quest* quest, const int stageIdx);
@@ -39,6 +39,11 @@ class QuestBook final {
   inline const std::vector<Quest*>& getCompletedQuests() const { return _completedQuests; }
 
  private:
+  bool isInProgress(const Quest* quest) const;
+  // Move an in-progress quest to the given stage, and then execute
+  // the cmds of the stage it has just left.
+  void moveToStage(Quest* quest, const int stageIdx);
+
   std::unordered_map<std::string, std::unique_ptr<Quest>> _questMapper;
   std::vector<Quest*> _inProgressQuests;
   std::vector<Quest*> _completedQuests;

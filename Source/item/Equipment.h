@@ -7,6 +7,7 @@
 #include <string>
 
 #include "Item.h"
+#include "gameplay/StatBonus.h"
 
 namespace requiem {
 
@@ -63,6 +64,11 @@ class Equipment : public Item {
   inline const Equipment::Profile& getEquipmentProfile() const {
     return _equipmentProfile;
   }
+
+  // A weapon's physical damage is added to its owner's, that of anything else protects its owner.
+  inline bool isWeapon() const { return _equipmentProfile.equipmentType == Type::WEAPON; }
+  inline int getDefense() const { return isWeapon() ? 0 : _equipmentProfile.bonusPhysicalDamage; }
+  StatBonus getStatBonus() const;
 
   const std::filesystem::path& getSfxFilePath(const Equipment::Sfx sfx) const {
     return _equipmentProfile.sfxFilePaths[sfx];

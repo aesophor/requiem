@@ -20,6 +20,7 @@ HeaderPane::HeaderPane(PauseMenu* pauseMenu) : AbstractPane{pauseMenu} {
   for (int i = 0; i < PauseMenu::Pane::SIZE; i++) {
     Label* label = Label::createWithTTF(PauseMenu::_kPaneNames[i], string{kTitleFont}, kRegularFontSize);
     label->setTextColor(colorscheme::kGrey);
+    label->setAnchorPoint({0, 0.5f});
     label->setPositionX(nextX + _kOptionGap * i);
     label->getFontAtlas()->setAliasTexParameters();
     _layout->addChild(label);
@@ -40,7 +41,7 @@ void HeaderPane::handleInput() {
 }
 
 void HeaderPane::select(int index) {
-  if (index < 0 || index >= _kOptionCount) {
+  if (index < 0 || index >= PauseMenu::Pane::SIZE) {
     return;
   }
   _labels[_currentIndex]->setTextColor(colorscheme::kGrey);
@@ -49,11 +50,11 @@ void HeaderPane::select(int index) {
 }
 
 void HeaderPane::selectPrev() {
-  select((_currentIndex - 1 >= 0) ? _currentIndex - 1 : _kOptionCount - 1);
+  select((_currentIndex - 1 >= 0) ? _currentIndex - 1 : PauseMenu::Pane::SIZE - 1);
 }
 
 void HeaderPane::selectNext() {
-  select((_currentIndex + 1) % _kOptionCount);
+  select((_currentIndex + 1) % PauseMenu::Pane::SIZE);
 }
 
 }  // namespace requiem

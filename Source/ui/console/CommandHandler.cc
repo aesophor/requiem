@@ -12,7 +12,10 @@
 #include "item/Key.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "ui/ChoiceWindow.h"
 #include "ui/Shade.h"
+#include "ui/cooking/CookingWindow.h"
+#include "ui/trade/TradeWindow.h"
 #include "util/JsonUtil.h"
 #include "util/StringUtil.h"
 #include "util/Logger.h"
@@ -28,6 +31,34 @@ using CmdTable = unordered_map<string, void (CommandHandler::*)(const vector<str
 
 constexpr char kDefaultErrMsg[] = "Unable to parse this line";
 
+constexpr char kHomeMapAlias[] = "riverside_home";
+constexpr float kDinnerGuestX = 230.0f;  // next to the workbench
+
+// Extract the cmds in json[key]["exec"]. Both keys are optional.
+// @return false if json is malformed.
+bool extractExec(const rapidjson::Document& json, const char* key, vector<string>& cmds) {
+  if (!json.HasMember(key)) {
+    return true;
+  }
+  if (!json[key].IsObject()) {
+    return false;
+  }
+  if (!json[key].HasMember("exec")) {
+    return true;
+  }
+  if (!json[key]["exec"].IsArray()) {
+    return false;
+  }
+
+  for (const auto& cmd : json[key]["exec"].GetArray()) {
+    if (!cmd.IsString()) {
+      return false;
+    }
+    cmds.push_back(cmd.GetString());
+  }
+  return true;
+}
+
 }  // namespace
 
 bool CommandHandler::handle(const string& cmd, bool showNotification) {
@@ -41,6 +72,7 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
   }
 
   _success = false;
+  _isCheckFailed = false;
   _errMsg = kDefaultErrMsg;
 
   static const CmdTable cmdTable = {
@@ -62,6 +94,7 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
     {cmd::kPartyMemberWait,    &CommandHandler::partyMemberWait    },
     {cmd::kPartyMemberWaitAt,  &CommandHandler::partyMemberWaitAt  },
     {cmd::kPartyMemberFollow,  &CommandHandler::partyMemberFollow  },
+    {cmd::kDinnerGuest,        &CommandHandler::dinnerGuest        },
     {cmd::kTrade,              &CommandHandler::trade              },
     {cmd::kKill,               &CommandHandler::kill               },
     {cmd::kInteract,           &CommandHandler::interact           },
@@ -76,6 +109,16 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
     {cmd::kSetPos,             &CommandHandler::setPos             },
     {cmd::kRetainBodyIfKilled, &CommandHandler::retainBodyIfKilled },
     {cmd::kResurrect,          &CommandHandler::resurrect          },
+    {cmd::kSetFlag,            &CommandHandler::setFlag            },
+    {cmd::kAddFlag,            &CommandHandler::addFlag            },
+    {cmd::kCheckFlag,          &CommandHandler::checkFlag          },
+    {cmd::kMarkDaily,          &CommandHandler::markDaily          },
+    {cmd::kAddFriendship,      &CommandHandler::addFriendship      },
+    {cmd::kHomeBed,            &CommandHandler::homeBed            },
+    {cmd::kHomeStorage,        &CommandHandler::homeStorage        },
+    {cmd::kCook,               &CommandHandler::cook               },
+    {cmd::kHomeMusic,          &CommandHandler::homeMusic          },
+    {cmd::kGoHome,             &CommandHandler::goHome             },
   };
 
   // Execute the corresponding command handler from _cmdTable.
@@ -84,11 +127,17 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
   if (it != cmdTable.end()) {
     VGLOG(LOG_INFO, "Executing cmd: [%s].", cmd.c_str());
     (this->*((*it).second))(args);
+  } else {
+    setError("unknown command");
   }
 
   if (!_success) {
     _errMsg = args[0] + ": " + _errMsg;
-    VGLOG(LOG_ERR, "%s", _errMsg.c_str());
+    if (_isCheckFailed) {
+      VGLOG(LOG_INFO, "%s", _errMsg.c_str());
+    } else {
+      VGLOG(LOG_ERR, "%s", _errMsg.c_str());
+    }
   }
 
   if (showNotification) {
@@ -101,11 +150,19 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
 
 void CommandHandler::setSuccess() {
   _success = true;
+  _isCheckFailed = false;
 }
 
 void CommandHandler::setError(const string& errMsg) {
   _success = false;
+  _isCheckFailed = false;
   _errMsg = errMsg;
+}
+
+void CommandHandler::setCheckFailed(const string& msg) {
+  _success = false;
+  _isCheckFailed = true;
+  _errMsg = msg;
 }
 
 void CommandHandler::echo(const std::vector<std::string>& args) {
@@ -141,7 +198,10 @@ void CommandHandler::delayExec(const vector<string>& args) {
 
   for (int i = 2; i < static_cast<int>(args.size()); i++) {
     const string& cmd = args[i];
-    CallbackManager::the().runAfter([this, cmd](const CallbackManager::CallbackId) {
+    CallbackManager::the().runAfter([this, cmd, sessionId = _sessionId](const CallbackManager::CallbackId) {
+      if (sessionId != _sessionId) {
+        return;
+      }
       handle(cmd, /*showNotification=*/false);
     }, delaySec);
   }
@@ -191,7 +251,7 @@ void CommandHandler::startQuest(const vector<string>& args) {
     return;
   }
 
-  if (player->getQuestBook().startQuest(args[1])) {
+  if (!player->getQuestBook().startQuest(args[1])) {
     setError(string_util::format("Failed to start quest: [%s]", args[1].c_str()));
     return;
   }
@@ -491,6 +551,11 @@ void CommandHandler::joinPlayerParty(const vector<string>& args) {
     return;
   }
 
+  if (!targetNpc->getBody()) {
+    setError(string_util::format("Failed to recruit [%s], it isn't on the current map", targetNpc->getCharacterProfile().jsonFilePath.c_str()));
+    return;
+  }
+
   player->getParty()->recruit(targetNpc);
   setSuccess();
 }
@@ -554,6 +619,11 @@ void CommandHandler::partyMemberWait(const vector<string>& args) {
     setError(string_util::format("Failed to make npc [%s] wait for the player, "
                                  "since it is already waiting for the player.",
                                  targetNpc->getCharacterProfile().jsonFilePath.c_str()));
+    return;
+  }
+
+  if (!targetNpc->getBody()) {
+    setError(string_util::format("Failed to ask to wait [%s], it isn't on the current map", targetNpc->getCharacterProfile().jsonFilePath.c_str()));
     return;
   }
 
@@ -627,8 +697,8 @@ void CommandHandler::partyMemberWaitAt(const vector<string>& args) {
 }
 
 void CommandHandler::partyMemberFollow(const vector<string>& args) {
-  if (args.size() < 1) {
-    setError(string_util::format("Usage: %s", args[0].c_str()));
+  if (args.size() > 2) {
+    setError(string_util::format("Usage: %s [npcJsonFilePath]", args[0].c_str()));
     return;
   }
 
@@ -636,6 +706,24 @@ void CommandHandler::partyMemberFollow(const vector<string>& args) {
   Player* player = gmMgr->getPlayer();
   if (!player) {
     setError("Failed to get player");
+    return;
+  }
+
+  // Bring the given member back to the player, no matter where it's waiting (if it's waiting at all).
+  if (args.size() == 2) {
+    Character* member = player->getParty()->getMember(args[1]);
+    if (!member) {
+      setError(string_util::format("Failed to make [%s] follow the player, not in the player's party", args[1].c_str()));
+      return;
+    }
+    if (player->getParty()->getWaitingMemberLocationInfo(args[1])) {
+      player->getParty()->askMemberToFollow(member);
+    }
+    if (!member->getBody() && player->getBody()) {
+      const b2Vec2& playerPos = player->getBody()->GetPosition();
+      member->showOnMap(playerPos.x * kPpm, playerPos.y * kPpm);
+    }
+    setSuccess();
     return;
   }
 
@@ -659,6 +747,31 @@ void CommandHandler::partyMemberFollow(const vector<string>& args) {
   }
 
   player->getParty()->askMemberToFollow(targetNpc);
+  setSuccess();
+}
+
+void CommandHandler::dinnerGuest(const vector<string>& args) {
+  if (args.size() != 2) {
+    setError(string_util::format("Usage: %s <npcJsonFilePath>", args[0].c_str()));
+    return;
+  }
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  Player* player = scene->getGameMapManager()->getPlayer();
+  if (!player) {
+    setError("Failed to get player");
+    return;
+  }
+
+  Character* member = player->getParty()->getMember(args[1]);
+  if (!member) {
+    setError(string_util::format("Failed to invite [%s], not in the player's party", args[1].c_str()));
+    return;
+  }
+
+  const auto homeDecor = scene->getHomeDecor();
+  const float y = homeDecor->getFloorY() + member->getCharacterProfile().bodyHeight / 2.0f;
+  player->getParty()->inviteGuest(member, homeDecor->getTmxMapFilePath(), kDinnerGuestX / kPpm, y / kPpm);
   setSuccess();
 }
 
@@ -711,7 +824,16 @@ void CommandHandler::kill(const vector<string>& args) {
     return;
   }
 
+  if (!targetNpc->getBody()) {
+    setError(string_util::format("Failed to kill [%s], it isn't on the current map", targetNpc->getCharacterProfile().jsonFilePath.c_str()));
+    return;
+  }
+
+  const bool wasSetToKill = targetNpc->isSetToKill();
   targetNpc->receiveDamage(player, 99999);
+  if (!wasSetToKill) {
+    player->updateKillTargetObjectives(targetNpc);
+  }
   setSuccess();
 }
 
@@ -751,6 +873,10 @@ void CommandHandler::interact(const vector<string>& args) {
     if (npc->getCharacterProfile().jsonFilePath != target) {
       continue;
     }
+    if (!npc->getBody()) {
+      setError(string_util::format("Failed to interact with [%s], it isn't on the current map", target.c_str()));
+      return;
+    }
     player->interact(npc.get());
     setSuccess();
     return;
@@ -763,6 +889,10 @@ void CommandHandler::interact(const vector<string>& args) {
     }
     if (npc->getCharacterProfile().jsonFilePath != target) {
       continue;
+    }
+    if (!npc->getBody()) {
+      setError(string_util::format("Failed to interact with [%s], it isn't on the current map", target.c_str()));
+      return;
     }
     player->interact(npc.get());
     setSuccess();
@@ -804,20 +934,10 @@ void CommandHandler::rest(const vector<string>& args) {
     return;
   }
 
-  auto shade = SceneManager::the().getCurrentScene<GameScene>()->getShade();
-  shade->getImageView()->runAction(Sequence::create(
-      FadeIn::create(Shade::kFadeInSec * 3),
-      CallFunc::create([]() {
-        auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
-        inGameTime->fastForward(8 * 60 * 60);  // 8 hours
-
-        auto notifications = SceneManager::the().getCurrentScene<GameScene>()->getNotifications();
-        notifications->show("You awaken feeling well rested.");
-      }),
-      FadeOut::create(Shade::kFadeOutSec * 3),
-      nullptr
-  ));
-
+  if (!SceneManager::the().getCurrentScene<GameScene>()->getRestManager()->restAtInn()) {
+    setError("Unable to rest right now.");
+    return;
+  }
   setSuccess();
 }
 
@@ -901,6 +1021,14 @@ void CommandHandler::rentRoomCheckOut(const vector<string>& args) {
                    bedroomKey->getKeyProfile().targetPortalId,
                    false);
 
+  // The door may be in the current map.
+  const auto& portals = gmMgr->getGameMap()->getPortals();
+  const int portalId = bedroomKey->getKeyProfile().targetPortalId;
+  if (gmMgr->getGameMap()->getTmxTiledMapFilePath() == tmxMapFilePath &&
+      portalId >= 0 && portalId < static_cast<int>(portals.size())) {
+    portals[portalId]->lock();
+  }
+
   auto player = gmMgr->getPlayer();
   if (!player) {
     setError("Failed to get player");
@@ -918,6 +1046,10 @@ void CommandHandler::beginBossFight(const vector<string>& args) {
   }
 
   const rapidjson::Document json = json_util::loadFromFile(args[1]);
+  if (!json.IsObject()) {
+    setError(string_util::format("Failed to load json [%s]", args[1].c_str()));
+    return;
+  }
 
   const string targetNpcJsonFilePath = json_util::extract<string>(json, "targetNpcJsonFilePath", "");
   if (targetNpcJsonFilePath.empty()) {
@@ -932,58 +1064,25 @@ void CommandHandler::beginBossFight(const vector<string>& args) {
   }
 
   vector<string> execOnBegin;
-  if (json.HasMember("onBegin")) {
-    if (!json["onBegin"].IsObject()) {
-      setError(string_util::format("Failed to extract onBegin as an object from json [%s]",
-                                   args[1].c_str()));
-      return;
-    }
-
-    const rapidjson::Value::ConstObject& onBegin = json["onBegin"].GetObject();
-    if (onBegin.HasMember("exec") && !onBegin["exec"].IsArray()) {
-      setError(string_util::format("Failed to extract exec as an array from json [%s]", args[1].c_str()));
-      return;
-    }
-    for (const auto& cmd : onBegin["exec"].GetArray()) {
-      if (!cmd.IsString()) {
-        setError(string_util::format("Failed to extract cmd as a string from json [%s]", args[1].c_str()));
-        return;
-      }
-      execOnBegin.push_back(cmd.GetString());
-    }
-  }
-
-  bool isGameOverOnPlayerKilled = true;
   vector<string> execOnPlayerKilled;
-  if (json.HasMember("onPlayerKilled")) {
-    if (!json["onPlayerKilled"].IsObject()) {
-      setError(string_util::format("Failed to extract onPlayerKilled as an object from json [%s]",
-                                   args[1].c_str()));
-      return;
-    }
-
-    const rapidjson::Value::ConstObject& onPlayerKilled = json["onPlayerKilled"].GetObject();
-    isGameOverOnPlayerKilled = json_util::extract<bool>(onPlayerKilled, "isGameOver", true);
-
-    if (onPlayerKilled.HasMember("exec") && !onPlayerKilled["exec"].IsArray()) {
-      setError(string_util::format("Failed to extract exec as an array from json [%s]", args[1].c_str()));
-      return;
-    }
-    for (const auto& cmd : onPlayerKilled["exec"].GetArray()) {
-      if (!cmd.IsString()) {
-        setError(string_util::format("Failed to extract cmd as a string from json [%s]", args[1].c_str()));
-        return;
-      }
-      execOnPlayerKilled.push_back(cmd.GetString());
-    }
+  vector<string> execOnBossKilled;
+  if (!extractExec(json, "onBegin", execOnBegin) ||
+      !extractExec(json, "onPlayerKilled", execOnPlayerKilled) ||
+      !extractExec(json, "onBossKilled", execOnBossKilled)) {
+    setError(string_util::format("Failed to extract the cmds to exec from json [%s]", args[1].c_str()));
+    return;
   }
+
+  const bool isGameOverOnPlayerKilled
+    = !json.HasMember("onPlayerKilled") || json_util::extract<bool>(json["onPlayerKilled"], "isGameOver", true);
 
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   if (!gmMgr->getGameMap()->beginBossFight(targetNpcJsonFilePath,
                                            bgmFilePath,
                                            isGameOverOnPlayerKilled,
                                            std::move(execOnBegin),
-                                           std::move(execOnPlayerKilled))) {
+                                           std::move(execOnPlayerKilled),
+                                           std::move(execOnBossKilled))) {
     setError(string_util::format("Failed to begin boss fight, bossStageProfileJsonPath: [%s]", args[1].c_str()));
     return;
   }
@@ -1040,18 +1139,7 @@ void CommandHandler::setInGameTime(const vector<string>& args) {
   }
 
   auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
-  const int currentHour = inGameTime->getHour();
-  const int currentMinute = inGameTime->getMinute();
-  const int currentSecond = inGameTime->getSecond();
-
-  const int secElapsedToday = currentSecond + 60 * currentMinute + 3600 * currentHour;
-  int secElapsedTarget = second + 60 * minute + 3600 * hour;
-  if (secElapsedTarget < secElapsedToday) {
-    secElapsedTarget += 24 * 60 * 60;
-  }
-  secElapsedTarget -= secElapsedToday;
-
-  inGameTime->fastForward(secElapsedTarget);
+  inGameTime->fastForwardTo(hour, minute, second);
   setSuccess();
 }
 
@@ -1182,6 +1270,10 @@ void CommandHandler::moveToPos(const vector<string>& args) {
     if (!npc) {
       continue;
     }
+    if (!npc->getBody()) {
+      setError(string_util::format("Failed to move [%s], it isn't on the current map", target.c_str()));
+      return;
+    }
     npc->getNpcController().setMoveDest({x, y}, [this, cmds]() {
       for (const auto& cmd : cmds) {
         handle(cmd, /*showNotification=*/false);
@@ -1198,6 +1290,10 @@ void CommandHandler::moveToPos(const vector<string>& args) {
     }
     if (npc->getCharacterProfile().jsonFilePath != target) {
       continue;
+    }
+    if (!npc->getBody()) {
+      setError(string_util::format("Failed to move [%s], it isn't on the current map", target.c_str()));
+      return;
     }
     npc->getNpcController().setMoveDest({x, y}, [this, cmds]() {
       for (const auto& cmd : cmds) {
@@ -1263,6 +1359,10 @@ void CommandHandler::setPos(const vector<string>& args) {
 
   const fs::path& target{args[1]};
   if (target == "player") {
+    if (!player->getBody()) {
+      setError(string_util::format("Failed to set position of [%s], it isn't on the current map", target.c_str()));
+      return;
+    }
     player->setPosition(x, y);
     if (isFacingRight.has_value()) {
       player->setFacingRight(isFacingRight.value());
@@ -1274,6 +1374,10 @@ void CommandHandler::setPos(const vector<string>& args) {
   for (const auto& member : player->getParty()->getMembers()) {
     if (member->getCharacterProfile().jsonFilePath != target) {
       continue;
+    }
+    if (!member->getBody()) {
+      setError(string_util::format("Failed to set position of [%s], it isn't on the current map", target.c_str()));
+      return;
     }
     member->setPosition(x, y);
     if (isFacingRight.has_value()) {
@@ -1290,6 +1394,10 @@ void CommandHandler::setPos(const vector<string>& args) {
     }
     if (npc->getCharacterProfile().jsonFilePath != target) {
       continue;
+    }
+    if (!npc->getBody()) {
+      setError(string_util::format("Failed to set position of [%s], it isn't on the current map", target.c_str()));
+      return;
     }
     npc->setPosition(x, y);
     if (isFacingRight.has_value()) {
@@ -1368,6 +1476,7 @@ void CommandHandler::resurrect(const vector<string>& args) {
   const string target{args[1]};
   if (target == "player") {
     player->resurrect();
+    SceneManager::the().getCurrentScene<GameScene>()->getHud()->updateStatusBars();
     setSuccess();
     return;
   }
@@ -1395,6 +1504,217 @@ void CommandHandler::resurrect(const vector<string>& args) {
   }
 
   setError(string_util::format("Failed to resurrect target [%s], not found", target.c_str()));
+}
+
+void CommandHandler::setFlag(const vector<string>& args) {
+  if (args.size() != 3) {
+    setError(string_util::format("Usage: %s <flag> <value>", args[0].c_str()));
+    return;
+  }
+
+  const optional<int> value = StoryFlags::parseInt(args[2]);
+  if (!StoryFlags::isValidName(args[1]) || !value.has_value()) {
+    setError(string_util::format("Invalid argument, flag: [%s], value: [%s]", args[1].c_str(), args[2].c_str()));
+    return;
+  }
+
+  if (StoryFlags::isVirtualName(args[1])) {
+    setError(string_util::format("[%s] is computed by the game, so it can't be set", args[1].c_str()));
+    return;
+  }
+
+  SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags()->set(args[1], *value);
+  setSuccess();
+}
+
+void CommandHandler::addFlag(const vector<string>& args) {
+  if (args.size() != 3) {
+    setError(string_util::format("Usage: %s <flag> <delta>", args[0].c_str()));
+    return;
+  }
+
+  const optional<int> delta = StoryFlags::parseInt(args[2]);
+  if (!StoryFlags::isValidName(args[1]) || !delta.has_value()) {
+    setError(string_util::format("Invalid argument, flag: [%s], delta: [%s]", args[1].c_str(), args[2].c_str()));
+    return;
+  }
+
+  if (StoryFlags::isVirtualName(args[1])) {
+    setError(string_util::format("[%s] is computed by the game, so it can't be set", args[1].c_str()));
+    return;
+  }
+
+  SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags()->add(args[1], *delta);
+  setSuccess();
+}
+
+void CommandHandler::checkFlag(const vector<string>& args) {
+  if (args.size() < 2) {
+    setError(string_util::format("Usage: %s <condition>", args[0].c_str()));
+    return;
+  }
+
+  string condition = args[1];
+  for (size_t i = 2; i < args.size(); i++) {
+    condition += " " + args[i];
+  }
+
+  const optional<bool> result
+    = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags()->tryEvaluate(condition);
+  if (!result.has_value()) {
+    setError(string_util::format("Malformed condition: [%s]", condition.c_str()));
+    return;
+  }
+  if (!*result) {
+    setCheckFailed(string_util::format("[%s] is false", condition.c_str()));
+    return;
+  }
+  setSuccess();
+}
+
+void CommandHandler::markDaily(const vector<string>& args) {
+  if (args.size() != 2) {
+    setError(string_util::format("Usage: %s <key>", args[0].c_str()));
+    return;
+  }
+
+  if (!StoryFlags::isValidName(args[1])) {
+    setError(string_util::format("Invalid argument, key: [%s]", args[1].c_str()));
+    return;
+  }
+
+  SceneManager::the().getCurrentScene<GameScene>()->getFriendship()->markDaily(args[1]);
+  setSuccess();
+}
+
+void CommandHandler::addFriendship(const vector<string>& args) {
+  if (args.size() != 3) {
+    setError(string_util::format("Usage: %s <villagerId> <points>", args[0].c_str()));
+    return;
+  }
+
+  const optional<int> points = StoryFlags::parseInt(args[2]);
+  if (!points.has_value() || *points <= 0) {
+    setError(string_util::format("Invalid argument, points: [%s] has to be at least 1", args[2].c_str()));
+    return;
+  }
+
+  if (!SceneManager::the().getCurrentScene<GameScene>()->getFriendship()->addPoints(args[1], *points)) {
+    setError(string_util::format("No such villager: [%s]", args[1].c_str()));
+    return;
+  }
+  setSuccess();
+}
+
+void CommandHandler::homeBed(const vector<string>& args) {
+  if (args.size() > 1) {
+    setError(string_util::format("Usage: %s", args[0].c_str()));
+    return;
+  }
+
+  auto sleep = [](const bool shouldSave) {
+    auto scene = SceneManager::the().getCurrentScene<GameScene>();
+    if (!scene->getRestManager()->sleepAtHome(shouldSave)) {
+      scene->getNotifications()->show("You can't sleep right now.");
+    }
+  };
+
+  auto wm = SceneManager::the().getCurrentScene<GameScene>()->getWindowManager();
+  wm->push(std::make_unique<ChoiceWindow>("Bed", vector<ChoiceWindow::Choice>{
+      {"Sleep", [sleep]() { sleep(/*shouldSave=*/false); }},
+      {"Sleep and save", [sleep]() { sleep(/*shouldSave=*/true); }},
+      {"Leave"},
+  }));
+  setSuccess();
+}
+
+void CommandHandler::homeStorage(const vector<string>& args) {
+  if (args.size() > 1) {
+    setError(string_util::format("Usage: %s", args[0].c_str()));
+    return;
+  }
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  Player* player = scene->getGameMapManager()->getPlayer();
+  if (!player) {
+    setError("Failed to get player");
+    return;
+  }
+
+  // There's nothing to take from an empty chest, so show the player's own items first.
+  HomeStorage* storage = scene->getHomeStorage();
+  auto window = std::make_unique<TradeWindow>(/*buyer=*/player, /*seller=*/storage, TradeWindow::Mode::STORAGE);
+  if (storage->isEmpty()) {
+    window->toggleBuySell();
+  }
+  scene->getWindowManager()->push(std::move(window));
+  setSuccess();
+}
+
+void CommandHandler::cook(const vector<string>& args) {
+  if (args.size() > 1) {
+    setError(string_util::format("Usage: %s", args[0].c_str()));
+    return;
+  }
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  if (!scene->getGameMapManager()->getPlayer()) {
+    setError("Failed to get player");
+    return;
+  }
+
+  scene->getWindowManager()->push(std::make_unique<CookingWindow>());
+  setSuccess();
+}
+
+void CommandHandler::homeMusic(const vector<string>& args) {
+  if (args.size() > 1) {
+    setError(string_util::format("Usage: %s", args[0].c_str()));
+    return;
+  }
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  if (!scene->getHomeDecor()->isAtHome()) {
+    setError("The player isn't at home.");
+    return;
+  }
+
+  scene->getNotifications()->show("Music: " + scene->getHomeMusic()->playNext());
+  setSuccess();
+}
+
+void CommandHandler::goHome(const vector<string>& args) {
+  if (args.size() > 1) {
+    setError(string_util::format("Usage: %s", args[0].c_str()));
+    return;
+  }
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  auto gmMgr = scene->getGameMapManager();
+  Player* player = gmMgr->getPlayer();
+  if (!player) {
+    setError("Failed to get player");
+    return;
+  }
+
+  const bool isPlayerBusy = gmMgr->getGameMap()->isInBossFight() ||
+                            gmMgr->isLoadingGameMap() ||
+                            scene->getShade()->getImageView()->getNumberOfRunningActions() > 0 ||
+                            scene->getRestManager()->isResting() ||
+                            scene->getDialogueManager()->getSubtitles()->isOngoing() ||
+                            player->isSetToKill();
+  const bool hasHome = scene->getStoryFlags()->get("home_owned") && scene->getStoryFlags()->get("home_entered");
+  if (isPlayerBusy || !hasHome || scene->getHomeDecor()->isAtHome()) {
+    scene->getNotifications()->show("The bell stays silent here.");
+    setCheckFailed("The player can't go home right now.");
+    return;
+  }
+
+  // On success, this also brings along everybody who is following the player.
+  loadGameMap({cmd::kLoadGameMap, kHomeMapAlias});
+  if (_success) {
+    scene->getNotifications()->show("The bell rings. You are home.");
+  }
 }
 
 }  // namespace requiem

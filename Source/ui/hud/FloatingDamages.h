@@ -19,6 +19,8 @@ class FloatingDamages final {
 
   void update(const float delta);
   void show(Character* character, int damage);
+  // Make the latest damage shown above this character stand out.
+  void highlightLatest(Character* character);
   inline ax::Layer* getLayer() const { return _layer; }
 
  private:

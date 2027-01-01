@@ -28,7 +28,10 @@ class NpcController final {
   inline void ensureMinMoveDuration(const float minDuration) { _moveDuration = std::max(_moveDuration, minDuration); }
   inline bool isSandboxing() const { return _isSandboxing; }
   inline void setSandboxing(const bool sandboxing) { _isSandboxing = sandboxing; }
-  inline void clearMoveDest() { _moveDest.SetZero(); }
+  inline void clearMoveDest() {
+    _moveDest.SetZero();
+    _onArrivalAtMoveDest = nullptr;
+  }
 
   // Forgets the planned path, and (optionally) which step we kept failing.
   // The navigation notices a changed map or a teleport on its own; calling

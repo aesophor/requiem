@@ -20,6 +20,7 @@ class OptionListView final : public ListView<Option*> {
   virtual ~OptionListView() = default;
 
   virtual void confirm() override; // ListView<Option>
+  void selectFirst();
 
  private:
   PauseMenu* _pauseMenu;

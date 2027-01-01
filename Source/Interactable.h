@@ -13,6 +13,8 @@ class Interactable {
 
   virtual void onInteract(Character* user) = 0;
   virtual bool willInteractOnContact() const = 0;
+  // Whether interacting with it would do anything right now.
+  virtual bool isAvailable() const { return true; }
   virtual void showHintUI() = 0;
   virtual void hideHintUI() = 0;
 

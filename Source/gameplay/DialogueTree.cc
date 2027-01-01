@@ -2,14 +2,16 @@
 
 #include "DialogueTree.h"
 
+#include <algorithm>
 #include <cassert>
 #include <stack>
 
 #include <axmol.h>
 
 #include "character/Npc.h"
+#include "scene/GameScene.h"
+#include "scene/SceneManager.h"
 #include "ui/console/CommandHandler.h"
-#include "util/ds/Algorithm.h"
 #include "util/JsonUtil.h"
 #include "util/Logger.h"
 
@@ -18,26 +20,24 @@ using namespace std;
 
 namespace requiem {
 
-DialogueTree::DialogueTree(DialogueTree&& other) noexcept
-    : _nodes{std::move(other._nodes)},
-      _rootNode{std::move(other._rootNode)},
-      _currentNode{other._currentNode},
-      _toggleJoinPartyNode{other._toggleJoinPartyNode},
-      _toggleWaitNode{other._toggleWaitNode},
-      _tradeNode{other._tradeNode},
-      _owner{other._owner} {}
+namespace {
 
-DialogueTree& DialogueTree::operator=(DialogueTree&& other) noexcept {
-  _nodes = std::move(other._nodes);
-  _rootNode = std::move(other._rootNode);
-  _currentNode = other._currentNode;
-  _toggleJoinPartyNode = other._toggleJoinPartyNode;
-  _toggleWaitNode = other._toggleWaitNode;
-  _tradeNode = other._tradeNode;
-  _isQuestDialogueTree = other._isQuestDialogueTree;
-  _owner = other._owner;
-  return *this;
+vector<Dialogue*> getAvailableNodes(const vector<unique_ptr<Dialogue>>& nodes) {
+  const auto storyFlags = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags();
+
+  vector<Dialogue*> ret;
+  for (const auto& node : nodes) {
+    if (storyFlags->evaluate(node->getCondition())) {
+      ret.push_back(node.get());
+    }
+  }
+  return ret;
 }
+
+// The options added by the game go in front of this one.
+constexpr char kLeaveLine[] = "Leave.";
+
+}  // namespace
 
 void DialogueTree::import(const fs::path& jsonFilePath) {
   if (jsonFilePath.empty()) {
@@ -46,6 +46,10 @@ void DialogueTree::import(const fs::path& jsonFilePath) {
 
   VGLOG(LOG_INFO, "Loading dialogue tree...");
   rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
+  if (!json.IsObject()) {
+    VGLOG(LOG_ERR, "Failed to load dialogue tree from [%s].", jsonFilePath.c_str());
+    return;
+  }
 
   // Convert rapidjson tree into our DialogueTree using tree DFS.
   // DFS 大師 !!!!!!! XDDDDDDDDD
@@ -64,6 +68,10 @@ void DialogueTree::import(const fs::path& jsonFilePath) {
     if (jsonNode.HasMember("nodeName")) {
       node->_nodeName = jsonNode["nodeName"].GetString();
       _nodes.insert({node->_nodeName, node.get()});
+    }
+
+    if (jsonNode.HasMember("condition")) {
+      node->_condition = jsonNode["condition"].GetString();
     }
 
     for (const auto& line : jsonNode["lines"].GetArray()) {
@@ -107,8 +115,13 @@ void DialogueTree::import(const fs::path& jsonFilePath) {
     }
   }
 
+  importGreetings(json);
+
   _isQuestDialogueTree = json["isQuestDialogueTree"].GetBool();
   if (!_isQuestDialogueTree) {
+    if (!_owner->getNpcProfile().friendshipId.empty()) {
+      addGiftDialogue();
+    }
     if (_owner->getNpcProfile().isRecruitable) {
       addAllyDialogueToRootNode();
     }
@@ -120,7 +133,53 @@ void DialogueTree::import(const fs::path& jsonFilePath) {
   update();
 }
 
+void DialogueTree::importGreetings(const rapidjson::Value& json) {
+  if (!json.HasMember("greetings")) {
+    return;
+  }
+
+  for (const auto& greetingJson : json["greetings"].GetArray()) {
+    Greeting greeting;
+    greeting.condition = json_util::extract<string>(greetingJson, "condition", "");
+    greeting.lines = json_util::extractJsonObject<vector<string>>(greetingJson["lines"]);
+    greeting.priority = json_util::extract<int>(greetingJson, "priority", 0);
+    _greetings.push_back(std::move(greeting));
+  }
+}
+
+const vector<string>& DialogueTree::getGreetingLines() const {
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+
+  // Only those with the highest priority are considered.
+  vector<const Greeting*> candidates;
+  for (const auto& greeting : _greetings) {
+    if (!scene->getStoryFlags()->evaluate(greeting.condition)) {
+      continue;
+    }
+    if (!candidates.empty() && greeting.priority > candidates.front()->priority) {
+      candidates.clear();
+    }
+    if (candidates.empty() || greeting.priority == candidates.front()->priority) {
+      candidates.push_back(&greeting);
+    }
+  }
+
+  if (candidates.empty()) {
+    return _rootNode->getLines();
+  }
+  return candidates[scene->getInGameTime()->getDay() % candidates.size()]->lines;
+}
+
+DialogueTree::Node* DialogueTree::createReplyNode(const string& line) {
+  _replyNode = std::make_unique<DialogueTree::Node>(this);
+  _replyNode->_lines.push_back(line);
+  return _replyNode.get();
+}
+
 void DialogueTree::clear() {
+  _giftNode = nullptr;
+  _replyNode = nullptr;
+  _greetings.clear();
   _tradeNode = nullptr;
   _toggleWaitNode = nullptr;
   _toggleJoinPartyNode = nullptr;
@@ -129,15 +188,33 @@ void DialogueTree::clear() {
   _nodes.clear();
 }
 
+void DialogueTree::addGiftDialogue() {
+  auto giftNode = std::make_unique<DialogueTree::Node>(this);
+  giftNode->_lines.push_back("Give a gift.");
+  _giftNode = giftNode.get();  // see DialogueListView::confirm()
+  insertBeforeLeave(std::move(giftNode));
+}
+
+void DialogueTree::insertBeforeLeave(unique_ptr<DialogueTree::Node> node) {
+  auto& children = _rootNode->_children;
+  const auto it = std::find_if(children.begin(), children.end(), [](const auto& child) {
+    return !child->_lines.empty() && child->_lines.front() == kLeaveLine;
+  });
+  children.insert(it, std::move(node));
+}
+
 void DialogueTree::addAllyDialogueToRootNode() {
   // (1) toggle join/leave (recruit/dismiss) party
   // (2) toggle wait/follow (if this Npc already belongs to a party)
-  auto toggleJoinPartyNode = std::make_unique<DialogueTree::Node>(this);
-  toggleJoinPartyNode->_lines.resize(1);
-  toggleJoinPartyNode->_cmds.resize(1);
+  // A member who isn't respawnable would be gone for good after leaving, so don't offer that.
+  if (!_owner->getParty() || _owner->getNpcProfile().isRespawnable) {
+    auto toggleJoinPartyNode = std::make_unique<DialogueTree::Node>(this);
+    toggleJoinPartyNode->_lines.resize(1);
+    toggleJoinPartyNode->_cmds.resize(1);
 
-  _toggleJoinPartyNode = toggleJoinPartyNode.get();
-  _rootNode->_children.push_back(std::move(toggleJoinPartyNode));
+    _toggleJoinPartyNode = toggleJoinPartyNode.get();
+    _rootNode->_children.push_back(std::move(toggleJoinPartyNode));
+  }
 
   if (_owner->getParty()) {
     auto toggleWaitNode = std::make_unique<DialogueTree::Node>(this);
@@ -155,7 +232,7 @@ void DialogueTree::addTradingDialogue() {
   tradeNode->_cmds.push_back(cmd::kTrade);
 
   _tradeNode = tradeNode.get();
-  _rootNode->_children.push_back(std::move(tradeNode));
+  insertBeforeLeave(std::move(tradeNode));
 }
 
 void DialogueTree::update() {
@@ -186,22 +263,25 @@ DialogueTree::Node* DialogueTree::getNode(const string& nodeName) const {
 }
 
 vector<DialogueTree::Node*> DialogueTree::Node::getChildren() const {
-  if (_childrenRef.empty()) {
-    return uniqueVec2RawVec<Dialogue>(_children);
-  }
-
-  DialogueTree::Node* refNode = _tree->getNode(_childrenRef);
-  return uniqueVec2RawVec<Dialogue>(refNode->_children);
+  const DialogueTree::Node* node = getChildrenOwner();
+  return node ? getAvailableNodes(node->_children) : vector<DialogueTree::Node*>{};
 }
 
 vector<DialogueTree::Node*> DialogueTree::Node::getChildrenOnExecFail() const {
-  if (_childrenRef.empty()) {
-    return uniqueVec2RawVec<Dialogue>(_childrenOnExecFail);
-  }
-
-  DialogueTree::Node* refNode = _tree->getNode(_childrenRef);
-  return uniqueVec2RawVec<Dialogue>(refNode->_childrenOnExecFail);
+  const DialogueTree::Node* node = getChildrenOwner();
+  return node ? getAvailableNodes(node->_childrenOnExecFail) : vector<DialogueTree::Node*>{};
 }
 
+const DialogueTree::Node* DialogueTree::Node::getChildrenOwner() const {
+  if (_childrenRef.empty()) {
+    return this;
+  }
+
+  const DialogueTree::Node* refNode = _tree->getNode(_childrenRef);
+  if (!refNode) {
+    VGLOG(LOG_ERR, "Failed to find the dialogue node referenced by childrenRef: [%s].", _childrenRef.c_str());
+  }
+  return refNode;
+}
 
 }  // namespace requiem

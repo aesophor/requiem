@@ -24,6 +24,7 @@ class StatsPane final : public AbstractPane {
 
  private:
   void addEntry(const std::string& title, ax::Label* label) const;
+  static void showStat(ax::Label* label, int base, int current);
 
   static inline constexpr float _kPadLeft = 10.0f;
   static inline constexpr float _kPadRight = 10.0f;

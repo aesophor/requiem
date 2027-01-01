@@ -23,6 +23,9 @@ class Console final {
                           bool showNotification=false,
                           bool saveInHistory=false);
 
+  inline void cancelDelayedCmds() { _cmdHandler.cancelDelayedCmds(); }
+  inline const std::string& getLastErrMsg() const { return _cmdHandler.getLastErrMsg(); }
+
   bool isVisible() const;
   void setVisible(bool visible);
 

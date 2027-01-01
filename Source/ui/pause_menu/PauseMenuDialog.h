@@ -34,6 +34,8 @@ class PauseMenuDialog final : public AbstractPane {
   void setMessage(const std::string& message) const;
   void setOption(int index, bool visible, const std::string& text="", const std::function<void ()>& handler=[](){}) const;
   void show();
+  // Show a message which the player can only dismiss. An option's handler may call this.
+  void showMessage(const std::string& message);
 
  private:
   class Option {
@@ -61,6 +63,9 @@ class PauseMenuDialog final : public AbstractPane {
     ax::Label* _label;
     std::function<void ()> _handler;
   };
+
+  // Select the closest visible option in the given direction (-1: left, 1: right), if any.
+  void selectNextVisible(int step);
 
   // Reserved for future use. Currently there's only three options at most.
   void addOption(const std::string& text, const std::function<void ()>& handler=[](){});

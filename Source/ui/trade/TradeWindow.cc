@@ -24,11 +24,14 @@ constexpr float kMarginBottom = 25.0f;
 }  // namespace
 
 TradeWindow::TradeWindow(Character* buyer, Character* seller)
+    : TradeWindow{buyer, seller, seller->getAllies().contains(buyer) ? Mode::ALLY : Mode::TRADE} {}
+
+TradeWindow::TradeWindow(Character* buyer, Character* seller, const Mode mode)
     : Window{},
       _contentBackground{ui::ImageView::create(string{kTradeBg})},
       _tabView{std::make_unique<TabView>(kTabRegular, kTabHighlighted)},
       _tradeListView{std::make_unique<TradeListView>(this)},
-      _isTradingWithAlly{seller->getAllies().find(buyer) != seller->getAllies().end()},
+      _mode{mode},
       _buyer{buyer},
       _seller{seller} {
   // Resize window: Make the window slightly larger than `_contentBackground`.
@@ -49,6 +52,7 @@ TradeWindow::TradeWindow(Character* buyer, Character* seller)
   _tabView->addTab("EQUIP");
   _tabView->addTab("USE");
   _tabView->addTab("MISC");
+  _tabView->addTab("HOME");
   _tabView->selectTab(0);
   _contentLayout->addChild(_tabView->getLayout());
 
@@ -60,17 +64,21 @@ TradeWindow::TradeWindow(Character* buyer, Character* seller)
 }
 
 void TradeWindow::update(float) {
-  if (_isTradingWithAlly) {
-    setTitle((dynamic_cast<Player*>(_buyer)) ?
-        string_util::format("Receiving from: %s", _seller->getCharacterProfile().name.c_str()) :
-        string_util::format("Giving to: %s", _buyer->getCharacterProfile().name.c_str())
-    );
-  } else {
-    setTitle((dynamic_cast<Player*>(_buyer)) ?
-        string_util::format("Buying from: %s", _seller->getCharacterProfile().name.c_str()) :
-        string_util::format("Selling to: %s", _buyer->getCharacterProfile().name.c_str())
-    );
+  const bool isPlayerReceiving = dynamic_cast<Player*>(_buyer);
+  Character* other = isPlayerReceiving ? _seller : _buyer;
+  const char* action = "";
+  switch (_mode) {
+    case Mode::TRADE:
+      action = isPlayerReceiving ? "Buying from" : "Selling to";
+      break;
+    case Mode::ALLY:
+      action = isPlayerReceiving ? "Receiving from" : "Giving to";
+      break;
+    case Mode::STORAGE:
+      action = isPlayerReceiving ? "Taking from" : "Putting into";
+      break;
   }
+  setTitle(string_util::format("%s: %s", action, other->getCharacterProfile().name.c_str()));
 
   Item::Type selectedItemType = static_cast<Item::Type>(_tabView->getSelectedTab()->getIndex());
   _tradeListView->showCharactersItemByType(_seller, selectedItemType);

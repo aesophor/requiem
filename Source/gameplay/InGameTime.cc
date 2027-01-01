@@ -45,7 +45,17 @@ void InGameTime::fastForward(const int secondDelta) {
   }
   while (_hour > 23) {
     _hour -= 24;
+    _day++;
   }
+}
+
+void InGameTime::fastForwardTo(const int hour, const int minute, const int second) {
+  constexpr int kSecondsPerDay = 24 * 60 * 60;
+  int secondDelta = (second + 60 * minute + 3600 * hour) - (_second + 60 * _minute + 3600 * _hour);
+  if (secondDelta <= 0) {
+    secondDelta += kSecondsPerDay;
+  }
+  fastForward(secondDelta);
 }
 
 void InGameTime::runAfter(const int hours, const int minutes, const int seconds, const string& cmd) {

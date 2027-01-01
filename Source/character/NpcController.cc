@@ -199,7 +199,7 @@ void NpcController::findNewLockedOnTargetFromParty(const Character* killedTarget
   }
 
   for (auto member : killedTarget->getParty()->getLeaderAndMembers()) {
-    if (!member->isSetToKill()) {
+    if (!member->isSetToKill() && member->getBody()) {
       _npc.setLockedOnTarget(member);
       return;
     }
@@ -298,14 +298,19 @@ void NpcController::moveToTargetImpl(const float delta, const b2Vec2& targetPos,
 
   const b2Vec2& thisPos = body->GetPosition();
   if (!isWalkingOff && std::hypotf(targetPos.x - thisPos.x, targetPos.y - thisPos.y) <= followDist) {
-    if (_onArrivalAtMoveDest) {
-      std::invoke(_onArrivalAtMoveDest);
-      _onArrivalAtMoveDest = nullptr;
-    }
-    _moveDest.SetZero();
+    const function<void()> onArrival = std::move(_onArrivalAtMoveDest);
+    clearMoveDest();
     _nav.hasPlan = false;
     _nav.isUnreachable = false;
     _nav.unreachableTimer = 0;
+
+    if (onArrival) {
+      onArrival();
+      // It may have removed us from the map, e.g. to wait for the leader elsewhere.
+      if (!_npc.getBody()) {
+        return;
+      }
+    }
     if (pathFinder) {
       stopBeforeLedge(*pathFinder);
     }

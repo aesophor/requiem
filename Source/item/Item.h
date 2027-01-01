@@ -20,6 +20,7 @@ class Item : public DynamicActor, public Importable {
     EQUIPMENT,
     CONSUMABLE,
     MISC,
+    FURNITURE,
     SIZE
   };
 
@@ -50,6 +51,11 @@ class Item : public DynamicActor, public Importable {
   inline const std::string& getDesc() const { return _itemProfile.desc; }
   std::filesystem::path getIconPath() const;
   bool isGold() const;
+
+  // Whether the owner can part with this item by discarding it, selling it or giving it away.
+  virtual bool isDisposable() const { return true; }
+  // Whether this item can be put into the chest at home.
+  virtual bool isStorable() const { return isDisposable() && !isGold(); }
 
   inline int getAmount() const { return _amount; }
   inline void setAmount(int amount) { _amount = amount; }

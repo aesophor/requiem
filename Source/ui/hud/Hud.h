@@ -20,6 +20,7 @@ class Hud final {
 
   void updateEquippedWeapon();
   void updateStatusBars();
+  void updateMeal();
 
   inline ax::Layer* getLayer() const { return _layer; }
 
@@ -34,6 +35,8 @@ class Hud final {
   ax::ui::ImageView* _equippedWeapon{};
   ax::ui::ImageView* _equippedWeaponDescBg{};
   ax::Label* _equippedWeaponDesc{};
+  ax::ui::ImageView* _mealIcon{};
+  ax::Label* _mealName{};
 };
 
 }  // namespace requiem

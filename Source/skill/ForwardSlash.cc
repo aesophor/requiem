@@ -49,11 +49,13 @@ void ForwardSlash::activate() {
   auto afterImageFxMgr = SceneManager::the().getCurrentScene<GameScene>()->getAfterImageFxManager();
   afterImageFxMgr->registerNode(_user->getNode(), AfterImageFxManager::kPlayerAfterImageColor, 0.15f, 0.05f);
 
-  CallbackManager::the().runAfter([this, oldBodyDamping](const CallbackManager::CallbackId) {
+  _user->runAfter([this, oldBodyDamping](const CallbackManager::CallbackId) {
     auto afterImageFxMgr = SceneManager::the().getCurrentScene<GameScene>()->getAfterImageFxManager();
     afterImageFxMgr->unregisterNode(_user->getNode());
 
-    _user->getBody()->SetLinearDamping(oldBodyDamping);
+    if (_user->getBody()) {
+      _user->getBody()->SetLinearDamping(oldBodyDamping);
+    }
     _user->setInvincible(false);
     _user->removeActiveSkillInstance(this);
   }, _skillProfile.framesDuration);

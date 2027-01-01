@@ -67,6 +67,9 @@ inline constexpr uint16_t kHudCameraMask = static_cast<uint16_t>(kHudCameraFlag)
 namespace z_order {
 
 inline constexpr int kTmxTiledMap = 10;
+inline constexpr int kWallFurniture = 12;
+inline constexpr int kFloorFurniture = 13;
+inline constexpr int kSelectedFurniture = 14;
 inline constexpr int kChest = 15;
 inline constexpr int kStaticObjects = 18;
 inline constexpr int kSpell = 20;
@@ -74,10 +77,12 @@ inline constexpr int kNpcBody = 24;
 inline constexpr int kEnemyBody = 25;
 inline constexpr int kItem = 28;
 inline constexpr int kPlayerBody = 30;
+inline constexpr int kHeldFurniture = 31;
 inline constexpr int kEquipment = 37;
 inline constexpr int kFx = 45;
 
 inline constexpr int kDefault = 60;
+inline constexpr int kFurnitureCursor = 62;  // not darkened by Lighting
 
 inline constexpr int kFloatingDamage = 80;
 inline constexpr int kNotification = 82;

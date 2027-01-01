@@ -48,6 +48,7 @@ class MainMenuScene final : public ax::Scene, public Controllable {
 
   ax::ui::ImageView* _background;
   std::vector<ax::Label*> _labels;
+  ax::Label* _noSaveLabel;
   int _current;
 };
 

@@ -164,7 +164,8 @@ bool GameMap::beginBossFight(const string& targetNpcJsonFilePath,
                              const string& bgmFilePath,
                              const bool isGameOverOnPlayerKilled,
                              vector<string>&& execOnBegin,
-                             vector<string>&& execOnPlayerKilled) {
+                             vector<string>&& execOnPlayerKilled,
+                             vector<string>&& execOnBossKilled) {
   if (_isInBossFight) {
     return false;
   }
@@ -176,17 +177,18 @@ bool GameMap::beginBossFight(const string& targetNpcJsonFilePath,
     return false;
   }
 
-  auto it = std::find_if(_dynamicActors.begin(), _dynamicActors.end(), [](const shared_ptr<DynamicActor>& actor) {
-    return std::dynamic_pointer_cast<Character>(actor);
-  });
-  if (it == _dynamicActors.end()) {
-    VGLOG(LOG_ERR, "Failed to find [%s] in the current game map.", targetNpcJsonFilePath.c_str());
-    return false;
+  shared_ptr<Character> target;
+  for (const auto& actor : _dynamicActors) {
+    auto character = std::dynamic_pointer_cast<Character>(actor);
+    if (character && character->getCharacterProfile().jsonFilePath == targetNpcJsonFilePath &&
+        !character->isSetToKill() && !character->isKilled()) {
+      target = std::move(character);
+      break;
+    }
   }
-
-  shared_ptr<Character> target = std::static_pointer_cast<Character>(*it);
-  if (target->isSetToKill() || target->isKilled()) {
-    VGLOG(LOG_ERR, "Failed to begin boss fight [%s], target is already killed.", targetNpcJsonFilePath.c_str());
+  if (!target) {
+    VGLOG(LOG_ERR, "Failed to begin boss fight, [%s] is not alive in the current game map.",
+          targetNpcJsonFilePath.c_str());
     return false;
   }
 
@@ -194,8 +196,11 @@ bool GameMap::beginBossFight(const string& targetNpcJsonFilePath,
     target->lockOn(player);
   }, Subtitles::kLetterboxTransitionDuration);
 
-  target->addOnKilledCallback([this]() { endBossFight(/*isPlayerKilled=*/false); });
-  player->addOnKilledCallback([this]() { endBossFight(/*isPlayerKilled=*/true); });
+  _isInBossFight = true;
+  _isGameOverOnPlayerKilled = isGameOverOnPlayerKilled;
+  _execOnPlayerKilled = std::move(execOnPlayerKilled);
+  _execOnBossKilled = std::move(execOnBossKilled);
+  _boss = std::move(target);
 
   for (const auto& trigger : _triggers) {
     trigger->onBossFightBegin();
@@ -207,11 +212,19 @@ bool GameMap::beginBossFight(const string& targetNpcJsonFilePath,
   }
 
   Audio::the().playBgm(bgmFilePath);
-
-  _isInBossFight = true;
-  _isGameOverOnPlayerKilled = isGameOverOnPlayerKilled;
-  _execOnPlayerKilled = std::move(execOnPlayerKilled);
   return true;
+}
+
+void GameMap::onCharacterKilled(const Character* character) {
+  if (!_isInBossFight) {
+    return;
+  }
+
+  if (character == _boss.get()) {
+    endBossFight(/*isPlayerKilled=*/false);
+  } else if (dynamic_cast<const Player*>(character)) {
+    endBossFight(/*isPlayerKilled=*/true);
+  }
 }
 
 void GameMap::endBossFight(const bool isPlayerKilled) {
@@ -223,14 +236,25 @@ void GameMap::endBossFight(const bool isPlayerKilled) {
     trigger->onBossFightEnd();
   }
 
+  // Reset the states first, since the cmds may begin another boss fight.
+  const vector<string> cmds = std::move(isPlayerKilled ? _execOnPlayerKilled : _execOnBossKilled);
+  cancelBossFight();
+
+  // The cmds may begin a narration or a dialogue, so don't let an open one get in their way.
+  SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager()->reset();
+
   auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
-  for (const auto& cmd : _execOnPlayerKilled) {
+  for (const auto& cmd : cmds) {
     console->executeCmd(cmd);
   }
+}
 
+void GameMap::cancelBossFight() {
   _isInBossFight = false;
   _isGameOverOnPlayerKilled = true;
   _execOnPlayerKilled.clear();
+  _execOnBossKilled.clear();
+  _boss = nullptr;
 }
 
 float GameMap::getWidth() const {
@@ -413,6 +437,7 @@ void GameMap::createTriggers() {
     bool shouldBlockWhileInBossFight = valMap.at("shouldBlockWhileInBossFight").asBool();
     string controlHintText = valMap.at("controlHintText").asString();
     int damage = valMap.at("damage").asInt();
+    string condition = ax_util::extract<string>(valMap, "condition", "");
 
     B2BodyBuilder bodyBuilder(_world);
     b2Body* body = bodyBuilder.type(b2BodyType::b2_staticBody)
@@ -422,7 +447,7 @@ void GameMap::createTriggers() {
     auto trigger = std::make_unique<GameMap::Trigger>(
         _tmxTiledMapFilePath, triggerId,
         cmds, canBeTriggeredOnlyOnce, canBeTriggeredOnlyByPlayer,
-        shouldBlockWhileInBossFight, controlHintText, damage, body);
+        shouldBlockWhileInBossFight, controlHintText, damage, condition, body);
     auto trigger_raw_ptr = trigger.get();
     _triggers.emplace_back(std::move(trigger));
 
@@ -477,6 +502,7 @@ void GameMap::createPortals() {
 void GameMap::createNpcs() {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
+  auto storyFlags = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags();
 
   for (const auto& rectObj : getObjects("Npcs")) {
     const auto& valMap = rectObj.asValueMap();
@@ -485,6 +511,10 @@ void GameMap::createNpcs() {
     const string npcJsonFilePath = valMap.at("json").asString();
 
     if (!gmMgr->isNpcAllowedToSpawn(npcJsonFilePath)) {
+      continue;
+    }
+
+    if (!storyFlags->evaluate(ax_util::extract<string>(valMap, "spawnCondition", ""))) {
       continue;
     }
 
@@ -498,6 +528,12 @@ void GameMap::createNpcs() {
     npc->setShowDuringDay(shouldShowDuringDay);
     npc->setShowDuringDusk(shouldShowDuringDusk);
     npc->setShowDuringNight(shouldShowDuringNight);
+
+    const optional<int> routineBeginHour = ax_util::extract<int>(valMap, "routineBeginHour");
+    const optional<int> routineEndHour = ax_util::extract<int>(valMap, "routineEndHour");
+    if (routineBeginHour.has_value() && routineEndHour.has_value()) {
+      npc->setRoutine(*routineBeginHour, *routineEndHour, ax_util::extract<string>(valMap, "routineCondition", ""));
+    }
 
     const optional<bool> isFacingRight = ax_util::extract<bool>(valMap, "isFacingRight");
     if (isFacingRight.has_value()) {
@@ -603,6 +639,7 @@ GameMap::Trigger::Trigger(const string& tmxMapFilePath,
                           const bool shouldBlockWhileInBossFight,
                           const string& controlHintText,
                           const int damage,
+                          const string& condition,
                           b2Body* body)
     : _tmxMapFilePath{tmxMapFilePath},
       _triggerId{triggerId},
@@ -612,6 +649,7 @@ GameMap::Trigger::Trigger(const string& tmxMapFilePath,
       _shouldBlockWhileInBossFight{shouldBlockWhileInBossFight},
       _controlHintText{controlHintText},
       _damage{damage},
+      _condition{condition},
       _body{body} {}
 
 GameMap::Trigger::~Trigger() {
@@ -628,6 +666,10 @@ void GameMap::Trigger::onInteract(Character* user) {
     return;
   }
 
+  if (!isConditionMet()) {
+    return;
+  }
+
   _hasTriggered = true;
   if (_canBeTriggeredOnlyOnce) {
     gmMgr->setTriggerActivated(_tmxMapFilePath, _triggerId);
@@ -639,10 +681,22 @@ void GameMap::Trigger::onInteract(Character* user) {
   }
 }
 
+bool GameMap::Trigger::isConditionMet() const {
+  return SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags()->evaluate(_condition);
+}
+
 bool GameMap::Trigger::willInteractOnContact() const {
   // If a control hint text is defined, then this trigger will not
   // automatically activate on contact.
   return _controlHintText.empty();
+}
+
+bool GameMap::Trigger::isAvailable() const {
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  if (_canBeTriggeredOnlyOnce && (_hasTriggered || gmMgr->hasActivatedTrigger(_tmxMapFilePath, _triggerId))) {
+    return false;
+  }
+  return isConditionMet();
 }
 
 void GameMap::Trigger::onBossFightBegin() {
@@ -662,7 +716,7 @@ void GameMap::Trigger::onBossFightEnd() {
 }
 
 void GameMap::Trigger::showHintUI() {
-  if (_controlHintText.empty()) {
+  if (_controlHintText.empty() || !isConditionMet()) {
     return;
   }
 
@@ -696,8 +750,8 @@ GameMap::Portal::Portal(const string& tmxMapFilePath, const int portalId,
       _body{body} {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   constexpr auto kType = OpenableObjectType::PORTAL;
-  if (gmMgr->hasSavedOpenedClosedState(destTmxMapFilePath, kType, destPortalId)) {
-    _isLocked = !gmMgr->isOpened(destTmxMapFilePath, kType, destPortalId);
+  if (gmMgr->hasSavedOpenedClosedState(tmxMapFilePath, kType, portalId)) {
+    _isLocked = !gmMgr->isOpened(tmxMapFilePath, kType, portalId);
   }
 }
 

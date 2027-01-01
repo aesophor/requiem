@@ -56,6 +56,7 @@ class GameMap final {
             const bool shouldBlockWhileInBossFight,
             const std::string& controlHintText,
             const int damage,
+            const std::string& condition,
             b2Body* body);
     virtual ~Trigger();
 
@@ -63,6 +64,7 @@ class GameMap final {
     // when the player's body collides with `this->_body`
     virtual void onInteract(Character* user) override;  // Interactable
     virtual bool willInteractOnContact() const override;  // Interactable
+    virtual bool isAvailable() const override;  // Interactable
     virtual void showHintUI() override;  // Interactable
     virtual void hideHintUI() override;  // Interactable
 
@@ -76,6 +78,7 @@ class GameMap final {
     inline bool hasTriggered() const { return _hasTriggered; }
     inline void setTriggered(bool triggered) { _hasTriggered = triggered; }
     inline b2Body* getBody() const { return _body; }
+    bool isConditionMet() const;
 
    protected:
     virtual void createHintBubbleFx() override {}  // Interactable
@@ -89,6 +92,7 @@ class GameMap final {
     bool _shouldBlockWhileInBossFight{};
     std::string _controlHintText{};
     int _damage{};
+    std::string _condition;  // see StoryFlags.h
 
     bool _hasTriggered{};
     b2Body* _body{};
@@ -169,8 +173,12 @@ class GameMap final {
                       const std::string& bgmFilePath,
                       const bool isGameOverOnPlayerKilled,
                       std::vector<std::string>&& execOnBegin,
-                      std::vector<std::string>&& execOnPlayerKilled);
-  void endBossFight(const bool isPlayerKilled);
+                      std::vector<std::string>&& execOnPlayerKilled,
+                      std::vector<std::string>&& execOnBossKilled);
+  // Ends the ongoing boss fight (if any) if either the boss or the player is killed.
+  void onCharacterKilled(const Character* character);
+  // Ends the ongoing boss fight (if any) without executing its cmds.
+  void cancelBossFight();
 
   inline ax::TMXTiledMap* getTmxTiledMap() const { return _tmxTiledMap; }
   inline const std::string& getTmxTiledMapFilePath() const { return _tmxTiledMapFilePath; }
@@ -192,6 +200,8 @@ class GameMap final {
   float getHeight() const;
 
  private:
+  void endBossFight(const bool isPlayerKilled);
+
   ax::ValueVector getObjects(const std::string& layerName);
   std::list<b2Body*> createRectangles(const std::string& layerName, const short categoryBits,
                                       const bool collidable, const float defaultFriction);
@@ -222,6 +232,8 @@ class GameMap final {
   bool _isInBossFight{};
   bool _isGameOverOnPlayerKilled{true};
   std::vector<std::string> _execOnPlayerKilled;
+  std::vector<std::string> _execOnBossKilled;
+  std::shared_ptr<Character> _boss;
   std::list<b2Body*> _tmxTiledMapBodies;
   std::unordered_set<std::shared_ptr<StaticActor>> _staticActors;
   std::unordered_set<std::shared_ptr<DynamicActor>> _dynamicActors;

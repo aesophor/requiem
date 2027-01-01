@@ -22,6 +22,9 @@ class DialogueMenu final : public Controllable {
 
   virtual void handleInput() override; // Controllable
 
+  // Make room for the current options. Call this after changing them.
+  void updatePosition();
+
   ax::Layer* getLayer() const { return _layer; }
   DialogueListView* getDialogueListView() const { return _dialogueListView.get(); }
 

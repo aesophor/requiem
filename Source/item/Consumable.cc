@@ -27,6 +27,19 @@ void Consumable::setHotkey(EventKeyboard::KeyCode hotkey) {
   _consumableProfile.hotkey = hotkey;
 }
 
+StatBonus Consumable::getStatBonus() const {
+  return {
+    .strength = _consumableProfile.bonusStr,
+    .dexterity = _consumableProfile.bonusDex,
+    .intelligence = _consumableProfile.bonusInt,
+    .luck = _consumableProfile.bonusLuk,
+    .physicalDamage = _consumableProfile.bonusPhysicalDamage,
+    .magicalDamage = _consumableProfile.bonusMagicalDamage,
+    .moveSpeed = _consumableProfile.bonusMoveSpeed,
+    .jumpHeight = _consumableProfile.bonusJumpHeight,
+  };
+}
+
 Consumable::Profile::Profile(const fs::path& jsonFilePath) : hotkey{} {
   rapidjson::Document json = json_util::loadFromFile(jsonFilePath);
 

@@ -19,7 +19,7 @@ class InteractWithTargetObjective : public Quest::Objective {
   virtual bool isCompleted() const override { return _is_completed; }
 
   inline const std::string& getTargetProfileJsonFilePath() const { return _targetJsonFilePath; }
-  inline void setCompleted(const bool is_completed) { return _is_completed = is_completed; }
+  inline void setCompleted(const bool is_completed) { _is_completed = is_completed; }
 
  private:
   const std::string _targetJsonFilePath;

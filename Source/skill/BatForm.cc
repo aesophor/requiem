@@ -46,10 +46,12 @@ void BatForm::activate() {
   _user->setInvincible(true);
   _user->getFixtures()[Character::FixtureType::BODY]->SetSensor(true);
 
-  CallbackManager::the().runAfter([this, oldBodyDamping](const CallbackManager::CallbackId) {
-    _user->getBody()->SetLinearDamping(oldBodyDamping);
+  _user->runAfter([this, oldBodyDamping](const CallbackManager::CallbackId) {
+    if (_user->getBody()) {
+      _user->getBody()->SetLinearDamping(oldBodyDamping);
+      _user->getFixtures()[Character::FixtureType::BODY]->SetSensor(false);
+    }
     _user->setInvincible(false);
-    _user->getFixtures()[Character::FixtureType::BODY]->SetSensor(false);
     _user->removeActiveSkillInstance(this);
   }, _skillProfile.framesDuration);
 }

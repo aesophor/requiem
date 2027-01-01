@@ -16,8 +16,13 @@ class Audio {
   void stopBgm();
   void setBgmVolume(const float volume);
 
+  // The bgm that is currently playing, or empty if there's none.
+  inline const std::filesystem::path& getBgmFilePath() const { return _bgmFilePath; }
+
  private:
   Audio() = default;
+
+  std::filesystem::path _bgmFilePath;
 };
 
 }  // namespace requiem

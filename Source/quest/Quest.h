@@ -67,7 +67,11 @@ class Quest final : public Importable {
   virtual void import(const std::filesystem::path& jsonFilePath) override;  // Importable
 
   void unlock() { _isUnlocked = true; }
-  void advanceStage();
+
+  // Move to the given stage and update quest desc if that stage provides one.
+  // The quest is completed when `stageIdx` reaches the number of stages.
+  void setCurrentStageIdx(const int stageIdx);
+  void setQuestDescFromStage(const int stageIdx);
 
   inline bool isUnlocked() const { return _isUnlocked; }
   inline bool isCompleted() const { return _currentStageIdx >= static_cast<int>(_questProfile.stages.size()); }
@@ -75,12 +79,13 @@ class Quest final : public Importable {
   inline const Quest::Profile& getQuestProfile() const { return _questProfile; }
   inline const Quest::Stage& getCurrentStage() const { return _questProfile.stages.at(_currentStageIdx); }
   inline int getCurrentStageIdx() const { return _currentStageIdx; }
-  inline void setCurrentStageIdx(const int stageIdx) { _currentStageIdx = stageIdx; }
+  inline int getQuestDescStageIdx() const { return _questDescStageIdx; }
 
  private:
   Quest::Profile _questProfile;
   bool _isUnlocked{};
   int _currentStageIdx{-1};
+  int _questDescStageIdx{-1};  // the stage that provided the current quest desc (-1: none)
 };
 
 }  // namespace requiem

@@ -17,6 +17,7 @@ extern "C" {
 #include "Constants.h"
 #include "scene/SceneManager.h"
 #include "scene/MainMenuScene.h"
+#include "util/TestDriver.h"
 
 using namespace std;
 using requiem::kVirtualWidth;
@@ -53,11 +54,13 @@ bool AppDelegate::applicationDidFinishLaunching() {
 
   if(!glview) {
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
+    requiem::TestDriver::prepareWindow(designResolutionSize);
     glview = GLViewImpl::createWithRect("Requiem", ax::Rect(0, 0, designResolutionSize.width, designResolutionSize.height));
 #else
     glview = GLViewImpl::create("Requiem");
 #endif
     director->setGLView(glview);
+    requiem::TestDriver::showWindow();
   }
 
   glview->setDesignResolutionSize(kVirtualWidth, kVirtualHeight, ResolutionPolicy::SHOW_ALL);
@@ -71,6 +74,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
 
   requiem::assets::loadSpritesheets();
   requiem::SceneManager::the().runWithScene(requiem::MainMenuScene::create());
+  requiem::TestDriver::the().startIfRequested();
 
   return true;
 }

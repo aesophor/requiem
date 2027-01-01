@@ -36,6 +36,7 @@ class PauseMenu final : public Controllable {
     EQUIPMENT,
     SKILLS,
     QUESTS,
+    VILLAGERS,
     OPTIONS,
     SIZE
   };
@@ -44,6 +45,7 @@ class PauseMenu final : public Controllable {
     "EQUIPMENT",
     "SKILLS",
     "QUESTS",
+    "VILLAGERS",
     "OPTIONS"
   }};
 
@@ -55,6 +57,7 @@ class PauseMenu final : public Controllable {
   void show(PauseMenu::Pane pane);
 
   AbstractPane* getCurrentPane() const;
+  inline int getCurrentPaneIdx() const { return _headerPane->getCurrentIndex(); }
   inline ax::Layer* getLayer() const { return _layer; }
   inline PauseMenuDialog* getDialog() const { return _dialog.get(); }
   Player* getPlayer() const;
@@ -63,6 +66,7 @@ class PauseMenu final : public Controllable {
   void setVisible(bool visible);
 
  private:
+  ControlHints::Profile getControlHintsProfile() const;
   void initMainPane(int index, std::unique_ptr<AbstractPane> pane);
 
   ax::Layer* _layer;

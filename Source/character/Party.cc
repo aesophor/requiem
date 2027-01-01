@@ -73,6 +73,7 @@ void Party::dismiss(Character* targetCharacter, bool addToMap) {
   }
 
   targetNpc->removeFromMap();
+  targetNpc->destroyBody();  // it's still there if this member was killed with its body retained
 
   if (targetNpc->getNpcProfile().isRespawnable) {
     auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
@@ -110,7 +111,6 @@ void Party::askMemberToWait(Character* targetCharacter,
                             const float x,
                             const float y) {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
-  const b2Vec2 targetPos = targetCharacter->getBody()->GetPosition();
 
   addWaitingMember(targetCharacter->getCharacterProfile().jsonFilePath, tmxMapFilePath, x, y);
 
@@ -144,8 +144,88 @@ void Party::addWaitingMember(const string& characterJsonFilePath,
 }
 
 void Party::removeWaitingMember(const string& characterJsonFilePath) {
+  // The player has decided what this member does next.
+  if (_guest && _guest->characterJsonFilePath == characterJsonFilePath) {
+    _guest.reset();
+  }
+
   if (_waitingMembersLocationInfos.erase(characterJsonFilePath) == 0) {
     VGLOG(LOG_ERR, "This member is not a waiting member of the party.");
+  }
+}
+
+void Party::inviteGuest(Character* targetCharacter,
+                        const string& tmxMapFilePath,
+                        const float x,
+                        const float y) {
+  sendGuestBack();
+
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  const string& characterJsonFilePath = targetCharacter->getCharacterProfile().jsonFilePath.native();
+  _guest = Guest{characterJsonFilePath,
+                 getWaitingMemberLocationInfo(characterJsonFilePath),
+                 scene->getInGameTime()->getDay()};
+  _waitingMembersLocationInfos[characterJsonFilePath] = {tmxMapFilePath, x, y};
+
+  auto gmMgr = scene->getGameMapManager();
+  if (!gmMgr->isLoadingGameMap() && gmMgr->getGameMap()->getTmxTiledMapFilePath() == tmxMapFilePath) {
+    showGuest();
+  }
+}
+
+void Party::showGuest() {
+  Character* guest = getMember(_guest->characterJsonFilePath);
+  const auto& locInfo = _waitingMembersLocationInfos.at(_guest->characterJsonFilePath);
+
+  if (guest->getBody()) {
+    guest->setPosition(locInfo.x, locInfo.y);
+    guest->getBody()->SetLinearVelocity({0, 0});
+  } else {
+    guest->showOnMap(locInfo.x * kPpm, locInfo.y * kPpm);
+  }
+  guest->setFacingRight(false);
+}
+
+void Party::sendGuestBack() {
+  if (!_guest) {
+    return;
+  }
+
+  const Guest guest = std::move(*_guest);
+  _guest.reset();
+  _waitingMembersLocationInfos.erase(guest.characterJsonFilePath);
+  if (!guest.prevLocationInfo) {
+    return;
+  }
+
+  _waitingMembersLocationInfos.insert({guest.characterJsonFilePath, *guest.prevLocationInfo});
+  Character* member = getMember(guest.characterJsonFilePath);
+  member->removeFromMap();
+
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  if (guest.prevLocationInfo->tmxMapFilePath == gmMgr->getGameMap()->getTmxTiledMapFilePath()) {
+    member->showOnMap(guest.prevLocationInfo->x * kPpm, guest.prevLocationInfo->y * kPpm);
+  }
+}
+
+void Party::updateGuest() {
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  if (_guest && _guest->day != scene->getInGameTime()->getDay() &&
+      !scene->getGameMapManager()->isLoadingGameMap() &&
+      !scene->getDialogueManager()->getSubtitles()->isOngoing() && scene->getWindowManager()->isEmpty()) {
+    sendGuestBack();
+  }
+}
+
+void Party::beforeMapChanged(const string& newTmxMapFilePath) {
+  if (_guest && _waitingMembersLocationInfos.at(_guest->characterJsonFilePath).tmxMapFilePath != newTmxMapFilePath) {
+    sendGuestBack();
+  }
+}
+
+void Party::afterMapChanged() {
+  if (_guest) {
+    showGuest();
   }
 }
 

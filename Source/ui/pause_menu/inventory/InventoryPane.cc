@@ -30,6 +30,7 @@ InventoryPane::InventoryPane(PauseMenu* pauseMenu)
   _tabView->addTab("EQUIP");
   _tabView->addTab("USE");
   _tabView->addTab("MISC");
+  _tabView->addTab("HOME");
   _tabView->selectTab(0);
   _layout->addChild(_tabView->getLayout());
 

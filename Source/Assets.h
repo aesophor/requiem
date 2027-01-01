@@ -27,6 +27,9 @@ inline const fs::path kUIDir = kTextureDir / "ui";
 inline const fs::path kExpPointTable = kGameplayDir / "exp_point_table.txt";
 inline const fs::path kItemPriceTable = kGameplayDir / "item_price_table.txt";
 inline const fs::path kQuestsList = kGameplayDir / "quests_list.txt";
+inline const fs::path kVillagersList = kGameplayDir / "villagers_list.txt";
+inline const fs::path kHomeJson = kGameplayDir / "home.json";
+inline const fs::path kRecipesJson = kGameplayDir / "recipes.json";
 inline const fs::path kPlayerJson = kDataDir / "character/sorin.json";
 
 // Fonts
@@ -53,11 +56,17 @@ inline const fs::path kMagickaBar = kHudDir / "magicka_bar.png";
 inline const fs::path kStaminaBar = kHudDir / "stamina_bar.png";
 inline const fs::path kEquippedWeaponBg = kHudDir / "equipped_weapon_slot.png";
 inline const fs::path kEquippedWeaponDescBg = kHudDir / "item_desc.png";
+inline const fs::path kMealIcon = kUIDir / "friendship/meal.png";
 
 // Dialogue
 inline const fs::path kDialogueDir = kUIDir / "dialogue";
 inline const fs::path kDialogueMenuBg = kDialogueDir / "dialogue_menu_bg.png";
 inline const fs::path kDialogueTriangle = kDialogueDir / "triangle.png";
+
+// Friendship
+inline const fs::path kFriendshipDir = kUIDir / "friendship";
+inline const fs::path kHeartFull = kFriendshipDir / "heart_full.png";
+inline const fs::path kHeartEmpty = kFriendshipDir / "heart_empty.png";
 
 // PauseMenu
 inline const fs::path kPauseMenuDir = kUIDir / "pause_menu";

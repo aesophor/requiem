@@ -26,9 +26,12 @@ class Subtitles : public Controllable {
   void endSubtitles();
   void finishCurrentSubtitle();
   void showNextSubtitle();
+  void reset();
 
   inline ax::Layer* getLayer() const { return _layer; }
   inline bool isOngoing() const { return _isOngoing; }
+  inline bool isTransitioning() const { return _isTransitioning; }
+  inline const std::string& getCurrentText() const { return _currentSubtitle.text; }
 
   static constexpr auto kLetterboxTransitionDuration{1.0f};
 

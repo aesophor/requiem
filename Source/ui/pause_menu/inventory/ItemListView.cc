@@ -8,6 +8,10 @@
 #include "input/Keybindable.h"
 #include "item/Item.h"
 #include "item/Consumable.h"
+#include "item/Furniture.h"
+#include "item/MiscItem.h"
+#include "scene/GameScene.h"
+#include "scene/SceneManager.h"
 #include "ui/pause_menu/PauseMenu.h"
 #include "ui/pause_menu/PauseMenuDialog.h"
 #include "util/ds/SetVector.h"
@@ -99,15 +103,36 @@ void ItemListView::confirm() {
         _pauseMenu->update();
       });
       break;
-    case Item::Type::MISC:  // fall through
+    case Item::Type::FURNITURE:
+      dialog->setOption(0, true, "Place", [this, item]() {
+        if (_pauseMenu->getPlayer()->placeFurniture(dynamic_cast<Furniture*>(item))) {
+          _pauseMenu->setVisible(false);
+        } else {
+          _pauseMenu->getDialog()->showMessage("You can place furniture at home.");
+        }
+      });
+      break;
+    case Item::Type::MISC:
+      if (const auto miscItem = dynamic_cast<MiscItem*>(item); miscItem && miscItem->isUsable()) {
+        dialog->setOption(0, true, "Use", [this, cmds = miscItem->getUseCmds()]() {
+          _pauseMenu->setVisible(false);
+          auto console = SceneManager::the().getCurrentScene<GameScene>()->getConsole();
+          for (const auto& cmd : cmds) {
+            console->executeCmd(cmd);
+          }
+        });
+      }
+      break;
     default:
       break;
   }
 
-  dialog->setOption(1, true, "Discard", [this, item]() {
-    _pauseMenu->getPlayer()->discardItem(item, 1);
-    _pauseMenu->update();
-  });
+  if (item->isDisposable()) {
+    dialog->setOption(1, true, "Discard", [this, item]() {
+      _pauseMenu->getPlayer()->discardItem(item, 1);
+      _pauseMenu->update();
+    });
+  }
   dialog->setOption(2, true, "Cancel");
   dialog->show();
 }
