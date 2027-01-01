@@ -86,6 +86,8 @@ class GameScene final : public ax::Scene, public Controllable {
  private:
   void updateWhileDecorating(const float delta);
   void updateCamera(const float delta);
+  // How far the camera should move down, so that the ones who are talking stand above the dialogue.
+  float getCameraDialogueOffset(const float cameraY) const;
   int resolveVirtualFlag(const std::string& name) const;  // see StoryFlags.h
 
   bool _isActive;
@@ -93,6 +95,9 @@ class GameScene final : public ax::Scene, public Controllable {
 
   ax::Camera* _parallaxCamera;
   ax::Camera* _gameCamera;
+  float _cameraDialogueOffset{};
+  float _targetCameraDialogueOffset{};
+  ax::LayerColor* _belowGameMap{};  // hides the parallax background there when the camera moves down
   ax::Camera* _hudCamera;
   ax::DrawNode* _drawBox2D;
   ax::extension::PhysicsDebugNodeBox2D _debugDraw;

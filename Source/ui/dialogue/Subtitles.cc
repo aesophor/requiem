@@ -154,12 +154,14 @@ void Subtitles::endSubtitles() {
 
   _nextSubtitleIcon->setVisible(false);
   _isTransitioning = true;
+  _isEnding = true;
   _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, kUpperLetterboxHeight}));
   _lowerLetterbox->runAction(Sequence::createWithTwoActions(
     MoveBy::create(kLetterboxTransitionDuration, {0, -getLowerLetterboxHeight()}),
     CallFunc::create([this]() {
       _isOngoing = false;
       _isTransitioning = false;
+      _isEnding = false;
       _layer->setVisible(false);
 
       updateVisibility();
@@ -198,6 +200,20 @@ void Subtitles::reset() {
   _nextSubtitleIcon->setVisible(false);
   _isOngoing = false;
   _isTransitioning = false;
+  _isEnding = false;
+}
+
+float Subtitles::getLowerCoveredHeight() const {
+  if (!_isOngoing || _isEnding) {
+    return 0;
+  }
+
+  auto dialogueMenu = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager()->getDialogueMenu();
+  return dialogueMenu->getLayer()->isVisible() ? dialogueMenu->getCurrentHeight() : getLowerLetterboxHeight();
+}
+
+float Subtitles::getUpperCoveredHeight() const {
+  return _isOngoing && !_isEnding ? kUpperLetterboxHeight : 0;
 }
 
 void Subtitles::finishCurrentSubtitle() {

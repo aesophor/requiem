@@ -38,6 +38,7 @@ class DialogueMenu final : public Controllable {
 
   // The subtitles look like this menu, so that one can turn into the other without a jump.
   static float getHeight(const int numRows);
+  inline float getCurrentHeight() const { return _background->getScaleY(); }
   // The y of the upper edge of the text in the first row, including the title.
   static float getFirstRowY(const int numRows, const float textHeight);
 

@@ -31,6 +31,10 @@ class Subtitles : public Controllable {
   inline ax::Layer* getLayer() const { return _layer; }
   inline bool isOngoing() const { return _isOngoing; }
   inline bool isTransitioning() const { return _isTransitioning; }
+  // How much of the screen is covered at the bottom (and at the top) once the letterboxes are in place.
+  // Zero if there aren't any, or if they are on their way out.
+  float getLowerCoveredHeight() const;
+  float getUpperCoveredHeight() const;
   // The one who has spoken most recently, e.g. "Joanna" or "???". Empty if nobody has.
   inline const std::string& getSpeaker() const { return _speaker; }
   inline const std::string& getCurrentText() const { return _currentSubtitle.text; }
@@ -62,6 +66,7 @@ class Subtitles : public Controllable {
   std::string _speaker;
   bool _isOngoing{};
   bool _isTransitioning{};
+  bool _isEnding{};
   float _timer{};
   float _nextSubtitleIconTimer{};
 };

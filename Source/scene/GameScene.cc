@@ -2,10 +2,13 @@
 
 #include "GameScene.h"
 
+#include <algorithm>
+
 #include "Assets.h"
 #include "Audio.h"
 #include "CallbackManager.h"
 #include "Constants.h"
+#include "character/Npc.h"
 #include "character/Player.h"
 #include "gameplay/ExpPointTable.h"
 #include "gameplay/GameState.h"
@@ -29,6 +32,10 @@ namespace {
 constexpr char kRiversideMapDir[] = "Map/Riverside/";
 constexpr char kRiversideInnMap[] = "Map/Riverside/Inn.tmx";
 constexpr char kJoannaJson[] = "Data/character/joanna.json";
+
+constexpr float kCameraDialogueLerpFactor = .07f;
+constexpr float kCameraDialogueMarginBottom = 8.0f;  // between the dialogue and the ones who are talking
+constexpr float kCameraDialogueCharacterHeight = 65.0f;  // including the speech bubble
 
 }  // namespace
 
@@ -102,6 +109,11 @@ bool GameScene::init() {
   _hudCamera->lookAt(eyePos);
   _hudCamera->setPosition(winSize / 2);
   addChild(_hudCamera);
+
+  _belowGameMap = LayerColor::create(Color4B::BLACK, winSize.width * 2, winSize.height);
+  _belowGameMap->setCameraMask(camera::kGameCameraMask);
+  _belowGameMap->setVisible(false);
+  addChild(_belowGameMap);
 
   // Initialize shade.
   _shade = std::make_unique<Shade>();
@@ -299,9 +311,51 @@ void GameScene::updateWhileDecorating(const float delta) {
 }
 
 void GameScene::updateCamera(const float delta) {
+  // Follow the player as if there was no dialogue.
+  _gameCamera->setPositionY(_gameCamera->getPositionY() + _cameraDialogueOffset);
   camera_util::lerpToTarget(_gameCamera, _gameMapManager->getPlayer()->getBody()->GetPosition());
   camera_util::boundCamera(_gameCamera, _gameMapManager->getGameMap());
+
+  // Once the camera has moved down, leave it there until the dialogue ends, even if fewer options are shown.
+  const bool isCovered = _dialogueManager->getSubtitles()->getLowerCoveredHeight() > 0;
+  _targetCameraDialogueOffset = isCovered ? std::max(_targetCameraDialogueOffset,
+                                                     getCameraDialogueOffset(_gameCamera->getPositionY())) : 0;
+  _cameraDialogueOffset += (_targetCameraDialogueOffset - _cameraDialogueOffset) * kCameraDialogueLerpFactor;
+  _gameCamera->setPositionY(_gameCamera->getPositionY() - _cameraDialogueOffset);
+
+  // A map which is smaller than the screen is surrounded by its background anyway.
+  const auto& winSize = Director::getInstance()->getWinSize();
+  _belowGameMap->setVisible(_gameMapManager->getGameMap()->getHeight() >= winSize.height);
+  _belowGameMap->setPosition(_gameCamera->getPositionX() - winSize.width, -winSize.height);
+
   camera_util::updateShake(_gameCamera, delta);
+}
+
+float GameScene::getCameraDialogueOffset(const float cameraY) const {
+  const auto& winSize = Director::getInstance()->getWinSize();
+  const float screenBottom = cameraY - winSize.height / 2;
+  const auto subtitles = _dialogueManager->getSubtitles();
+
+  float lowestFeetY = winSize.height;
+  float highestFeetY = 0;
+  for (Character* character : {static_cast<Character*>(_gameMapManager->getPlayer()),
+                               static_cast<Character*>(_dialogueManager->getTargetNpc())}) {
+    if (!character || !character->getBody()) {
+      continue;
+    }
+    const float feetY = character->getBody()->GetPosition().y * kPpm - character->getCharacterProfile().bodyHeight / 2.0f;
+    const float feetYOnScreen = feetY - screenBottom;
+    if (feetYOnScreen < 0 || feetYOnScreen > winSize.height) {
+      continue;  // can't be seen anyway
+    }
+    lowestFeetY = std::min(lowestFeetY, feetYOnScreen);
+    highestFeetY = std::max(highestFeetY, feetYOnScreen);
+  }
+
+  // Don't push anybody behind the upper letterbox.
+  const float needed = subtitles->getLowerCoveredHeight() + kCameraDialogueMarginBottom - lowestFeetY;
+  const float allowed = winSize.height - subtitles->getUpperCoveredHeight() - kCameraDialogueCharacterHeight - highestFeetY;
+  return std::max(0.0f, std::min(needed, allowed));
 }
 
 int GameScene::resolveVirtualFlag(const string& name) const {
