@@ -559,6 +559,7 @@ class Snapshot final {
     addMember(_json, "furniture", std::move(furniture));
 
     addMember(_json, "equipped", serializeEquipped(player));
+    addMember(_json, "look", serializeLook(player));
 
     Value quests(rapidjson::kObjectType);
     addMember(quests, "inProgress", serializeQuests(player.getQuestBook().getInProgressQuests()));
@@ -580,6 +581,7 @@ class Snapshot final {
         }
         addMember(memberObj, "inventory", serializeInventory(*member));
         addMember(memberObj, "equipped", serializeEquipped(*member));
+        addMember(memberObj, "look", serializeLook(*member));
         append(party, std::move(memberObj));
       }
     }
@@ -604,6 +606,36 @@ class Snapshot final {
       }
     }
     return equipped;
+  }
+
+  // What the body looks like: the layers of its paperdoll from bottom to top, or its own spritesheet.
+  Value serializeLook(const Character& character) {
+    const auto spritesheet = character.getBodySpritesheet();
+    const auto look = character.getLook();
+
+    Value slots(rapidjson::kObjectType);
+    for (int type = 0; type < Equipment::Type::SIZE; type++) {
+      const auto equipment = character.getEquipmentSlots()[type];
+      addMember(slots, Equipment::kEquipmentTypeStr[type].c_str(),
+                str(equipment ? equipment->getItemProfile().jsonFilePath.native() : ""));
+    }
+    Value layers(rapidjson::kArrayType);
+    if (look) {
+      for (const auto& filePath : look->layers) {
+        append(layers, str(filePath.native()));
+      }
+    }
+
+    // What is really drawn. Characters with the same look share their texture.
+    const auto texture = spritesheet ? spritesheet->getTexture() : nullptr;
+    const bool isPaperdoll = look && texture == look->texture.get();
+
+    Value obj(rapidjson::kObjectType);
+    addMember(obj, "slots", std::move(slots));
+    addMember(obj, "layers", std::move(layers));
+    addMember(obj, "drawn", str(!texture ? "nothing" : isPaperdoll ? "paperdoll" : "spritesheet"));
+    addMember(obj, "texture", str(string_util::format("%p", static_cast<const void*>(texture))));
+    return obj;
   }
 
   Value serializeQuests(const vector<Quest*>& quests) {
@@ -637,6 +669,8 @@ class Snapshot final {
         addMember(obj, "isAttacking", Value(npc->isAttacking()));
         addMember(obj, "isVisible", Value(npc->getNode() && npc->getNode()->isVisible()));
         addMember(obj, "isFading", Value(npc->isFading()));
+        addMember(obj, "equipped", serializeEquipped(*npc));
+        addMember(obj, "look", serializeLook(*npc));
         append(npcs, std::move(obj));
       } else if (const auto item = dynamic_cast<Item*>(actor.get())) {
         Value obj(rapidjson::kObjectType);

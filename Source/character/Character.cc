@@ -59,6 +59,8 @@ Character::Character(const fs::path& jsonFilePath)
     addSkill(Skill::create(skillJsonFilePath, this));
   }
 
+  wearDefaultEquipment();
+
   for (const auto& [itemJsonFilePath, amount] : _characterProfile.defaultInventory) {
     addItem(Item::create(itemJsonFilePath), amount);
   }
@@ -92,6 +94,8 @@ bool Character::removeFromMap() {
   if (!StaticActor::removeFromMap()) {
     return false;
   }
+
+  _look.reset();
 
   if (!_isKilled) {
     destroyBody();
@@ -211,6 +215,7 @@ void Character::replaceSpritesheet(const fs::path& jsonFilePath) {
   _bodySpritesheet->removeFromParent();
   std::fill(_bodyAnimations.begin(), _bodyAnimations.end(), nullptr);
   std::fill(_bodyExtraAttackAnimations.begin(), _bodyExtraAttackAnimations.end(), nullptr);
+  _skillBodyAnimations.clear();
 
   _characterProfile.loadSpritesheetInfo(jsonFilePath);
   loadBodyAnimations(_characterProfile.textureResDirPath);
@@ -403,6 +408,23 @@ void Character::loadBodyAnimations(const fs::path& bodyTextureResDirPath) {
   _bodySpritesheet = SpriteBatchNode::create((bodyTextureResDirPath / "spritesheet.png").native());
   _bodySpritesheet->getTexture()->setAliasTexParameters();  // disable texture antialiasing
   _bodySpritesheet->addChild(_bodySprite);
+
+  updateLook();
+}
+
+void Character::updateLook() {
+  if (!_bodySpritesheet) {
+    return;  // it's updated when this character is shown
+  }
+
+  _look = Paperdoll::the().getLook(_characterProfile.textureResDirPath, _equipmentSlots);
+
+  // The batch node decides which texture is drawn. The sprite and its frames, which are shared by all
+  // characters of the same type, keep the one of the original spritesheet.
+  Texture2D* texture = _look ? _look->texture.get() : _bodySprite->getTexture();
+  if (_bodySpritesheet->getTexture() != texture) {
+    _bodySpritesheet->setTexture(texture);
+  }
 }
 
 void Character::createBodyAnimation(const Character::State state,
@@ -1492,11 +1514,10 @@ void Character::clearMeal() {
 void Character::equip(Equipment* equipment, bool audio) {
   // If there's already an equipment in that slot, unequip it first.
   Equipment::Type type = equipment->getEquipmentProfile().equipmentType;
-  if (_equipmentSlots[type]) {
-    unequip(type);
-  }
+  moveEquipmentToInventory(type);
   _equipmentSlots[type] = equipment;
   Character::removeItem(equipment, 1);  // it's only moved, so Player::removeItem() shouldn't announce it
+  updateLook();
 
   if (audio) {
     Audio::the().playSfx(kSfxEquipUnequipItem);
@@ -1504,10 +1525,19 @@ void Character::equip(Equipment* equipment, bool audio) {
 }
 
 void Character::unequip(Equipment::Type equipmentType, bool audio) {
-  // If there's an equipped item in the target slot,
-  // move it into character's inventory.
-  if (!_equipmentSlots[equipmentType]) {
+  if (!moveEquipmentToInventory(equipmentType)) {
     return;
+  }
+  updateLook();
+
+  if (audio) {
+    Audio::the().playSfx(kSfxEquipUnequipItem);
+  }
+}
+
+bool Character::moveEquipmentToInventory(Equipment::Type equipmentType) {
+  if (!_equipmentSlots[equipmentType]) {
+    return false;
   }
 
   Equipment* e = _equipmentSlots[equipmentType];
@@ -1517,14 +1547,40 @@ void Character::unequip(Equipment::Type equipmentType, bool audio) {
   auto it = _items.find(e->getItemProfile().jsonFilePath);
   if (it == _items.end()) {
     VGLOG(LOG_ERR, "The unequipped item [%s] is not in player's itemMapper.", jsonFilePath.c_str());
-    return;
+    return true;
   }
 
   Character::addItem(it->second, 1);  // see equip()
+  return true;
+}
 
-  if (audio) {
-    Audio::the().playSfx(kSfxEquipUnequipItem);
+void Character::wearDefaultEquipment() {
+  for (const auto& itemJsonFilePath : _characterProfile.defaultEquipment) {
+    shared_ptr<Item> item = Item::create(itemJsonFilePath);
+    auto equipment = dynamic_cast<Equipment*>(item.get());
+    if (!equipment) {
+      VGLOG(LOG_ERR, "[%s] can't wear [%s], it isn't an equipment.",
+            _characterProfile.jsonFilePath.c_str(), itemJsonFilePath.c_str());
+      continue;
+    }
+    auto& slot = _equipmentSlots[equipment->getEquipmentProfile().equipmentType];
+    if (slot) {
+      continue;
+    }
+
+    if (auto existingItemObj = getExistingItemObj(equipment)) {
+      // Wear the one in the inventory. Saves from before there was any default equipment have it there.
+      slot = static_cast<Equipment*>(existingItemObj);
+      if (slot->getAmount() > 0) {
+        Character::removeItem(slot, 1);
+      }
+    } else {
+      slot = equipment;
+      slot->setAmount(0);  // same as for anything that has been equipped
+      _items.emplace(itemJsonFilePath, std::move(item));
+    }
   }
+  updateLook();
 }
 
 void Character::pickupItem(Item* item) {
@@ -1826,6 +1882,12 @@ Character::Profile::Profile(const fs::path& jsonFilePath) : jsonFilePath{jsonFil
     string itemJsonFilePath = itemJson.name.GetString();
     int amount = itemJson.value.GetInt();
     defaultInventory.push_back({std::move(itemJsonFilePath), amount});
+  }
+
+  if (json.HasMember("defaultEquipment")) {
+    for (const auto& itemJson : json["defaultEquipment"].GetArray()) {
+      defaultEquipment.push_back(itemJson.GetString());
+    }
   }
 }
 

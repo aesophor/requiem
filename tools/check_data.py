@@ -1093,6 +1093,39 @@ def check_furniture(data, report):
                 report.warning(name, "%s is %dx%d, not %dx%d" % ((path,) + png_size(full_path) + size))
 
 
+def check_default_equipment(data, report):
+    """What a character wears when it appears. Whether the files exist is checked by check_paths."""
+    equipment_type = 0  # Item::Type::EQUIPMENT
+    slots = 7  # Equipment::Type::SIZE
+
+    for file, character in data.jsons.items():
+        if not file.startswith("Data/character/") or not isinstance(character, dict):
+            continue
+        if "defaultEquipment" not in character:
+            continue
+        name = res(file)
+        paths = character["defaultEquipment"]
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            report.error(name, "'defaultEquipment' has to be a list of item files")
+            continue
+        worn = {}
+        for path in paths:
+            # The game picks the class of an item by this directory in its path.
+            if not path.startswith("Data/item/equipment/"):
+                report.error(name, "defaultEquipment: %s isn't in Data/item/equipment/" % quote(path))
+                continue
+            item = data.jsons.get(path)
+            if not isinstance(item, dict):
+                continue
+            slot = item.get("equipmentType")
+            if item.get("itemType") != equipment_type or type(slot) is not int or not 0 <= slot < slots:
+                report.error(name, "defaultEquipment: %s isn't an equipment" % path)
+            elif slot in worn:
+                report.error(name, "defaultEquipment: %s and %s need the same slot" % (worn[slot], path))
+            else:
+                worn[slot] = path
+
+
 def check_home(data, report):
     """See Source/gameplay/HomeDecor.cc. Whether the paths exist is checked by check_paths."""
     file = "Data/gameplay/home.json"
@@ -1186,6 +1219,7 @@ CHECKS = [
     ("Maps", check_maps),
     ("Quests", check_quests),
     ("Furniture", check_furniture),
+    ("Default equipment", check_default_equipment),
     ("Home", check_home),
     ("Old names", check_old_names),
     ("Gender hints", check_gender),

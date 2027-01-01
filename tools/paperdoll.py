@@ -1,0 +1,1230 @@
+#!/usr/bin/env python3
+"""Paperdoll art tool: cuts a character's baked spritesheet into a body and equipment pieces, and draws item pieces.
+
+Needs python3 and Pillow. All the art, masks and recipes live in Resources/, this file is only code.
+
+  paperdoll.py segment <c> [--anims a,b]      region masks for every frame (heuristics, then the overrides)
+  paperdoll.py anchors <c>                    print the weapon and head anchors of every frame (after overrides)
+  paperdoll.py build [<c>] [--items a,b]      base.png, the default pieces and every item's layers
+  paperdoll.py verify <c>                     base + default pieces == spritesheet.png, every item has an up-to-date
+                                              layer of the right size, and the colours that a recipe does not recolour
+  paperdoll.py sheet <c> -o out.png [--items a,b] [--anims a,b] [--zoom 4] [--pairs]
+  paperdoll.py sheet <c> -o folder --all-items [...]              one picture per item
+  paperdoll.py masks <c> -o out.png [--anims a,b] [--zoom 4]      colour-coded regions next to the frames
+  paperdoll.py dump <c> <anim>/<n> [--labels]                     a frame as text, with coordinates
+  paperdoll.py new <c> <item> --slot armor | --like other_item    a first recipe for an item (ramp of its icon)
+  paperdoll.py init <c>                                           a first config.json for a new character
+
+Files of a character, in Texture/character/<c>/paperdoll/src/ (<anim> is without the "<c>_" prefix):
+  config.json              palette: "#rrggbb": [letter, class], and the list of hand-checked "trusted" animations,
+                           weaponLength (of the baked weapon from the side); optional: shin (height of the boots),
+                           skull (rows from the top of the hair to the face), face (skin pixels of a whole face),
+                           outline, underclothes (colours of the naked body)
+  overrides/<anim>.json    {"<n>": [op, ...]}, applied in order after the heuristics, so segment never loses them;
+                           "*" holds ops for all frames of the animation, applied first
+  anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}}}, replaces the detected values key by key
+  masks/<anim>/<n>.png     output of segment and input of build (indexed, index = position in LABELS)
+
+An op is {"to": label, <area>, <filters>} or {"copy": "<anim>/<n>", "dx": 0, "dy": 0}.
+  area:    "poly": [[x,y],...] | "rect": [x0,y0,x1,y1] | "px": [[x,y],...] | "rows": {"y": [x0,x1, x0,x1...]}
+           | "flood": [x,y] (the connected pixels with the same label) | nothing (the whole frame). Inclusive.
+  filters: "from": [labels], "colors": "letters of the palette"
+  "paint": "#rrggbb" | "" instead of "to" alone: says what is BEHIND the weapon there (with "to" as its region;
+           "" = nothing), for places where the automatic filling is wrong.
+"""
+import argparse
+import json
+import math
+import os
+import plistlib
+import re
+import sys
+from collections import Counter, deque
+
+from PIL import Image, ImageDraw
+
+ROOT = os.environ.get('PAPERDOLL_TEXTURES') or \
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'Resources', 'Texture')
+ITEMS = os.path.join(ROOT, 'item', 'equipment')
+
+LABELS = ['none', 'body', 'cape', 'armor', 'gauntlets', 'boots', 'weapon', 'fx', 'headgear']
+NONE, BODY, CAPE, ARMOR, GAUNTLETS, BOOTS, WEAPON, FX, HEADGEAR = range(len(LABELS))
+LABEL_RGB = [(0, 0, 0), (235, 200, 160), (70, 160, 70), (210, 60, 60), (250, 210, 40), (60, 110, 240),
+             (230, 230, 240), (255, 0, 255), (0, 220, 220)]
+LABEL_CHR = ' .CAGBWFH'
+
+BACK_ORDER = ['cape', 'armor', 'boots', 'gauntlets', 'headgear', 'weapon']
+FRONT_ORDER = ['boots', 'armor', 'gauntlets', 'cape', 'headgear', 'weapon']
+
+N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
+N8 = N4 + ((1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def rgb(s):
+    return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def load_json(path, default=None):
+    if not os.path.exists(path):
+        return default
+    with open(path) as f:
+        try:
+            return json.load(f)
+        except json.JSONDecodeError as e:
+            sys.exit(f'{path}: not valid JSON: {e}')
+
+
+def numbers(s):
+    return [int(float(v)) for v in re.findall(r'-?\d+(?:\.\d+)?', s)]
+
+
+class Cut:
+    """Where a frame lies in the sheet. Frame coordinates are those of the whole (untrimmed, upright) frame."""
+
+    def __init__(self, v):
+        self.x, self.y, self.w, self.h = numbers(v['textureRect'] if 'textureRect' in v else v['frame'])
+        self.rotated = bool(v.get('textureRotated', v.get('rotated', False)))
+        size = v.get('spriteSourceSize', v.get('sourceSize'))
+        offset = v.get('spriteOffset', v.get('offset', '{0,0}'))
+        self.size = tuple(numbers(size)) if size else (self.w, self.h)
+        ox, oy = [float(n) for n in re.findall(r'-?\d+(?:\.\d+)?', offset)]
+        # The offset is between the centres, y upwards.
+        self.left = round((self.size[0] - self.w) / 2 + ox)
+        self.top = round((self.size[1] - self.h) / 2 - oy)
+
+    def spot(self, x, y):
+        """The sheet pixel of a frame pixel, or None where the sheet has no room for it (trimmed away)."""
+        x, y = x - self.left, y - self.top
+        if not (0 <= x < self.w and 0 <= y < self.h):
+            return None
+        return (self.x + self.h - 1 - y, self.y + x) if self.rotated else (self.x + x, self.y + y)
+
+    def take(self, sheet):
+        """The whole frame as an upright image."""
+        w, h = (self.h, self.w) if self.rotated else (self.w, self.h)
+        img = sheet.crop((self.x, self.y, self.x + w, self.y + h))
+        if self.rotated:
+            img = img.transpose(Image.ROTATE_90)
+        if (self.left, self.top) == (0, 0) and img.size == self.size:
+            return img
+        out = Image.new(sheet.mode, self.size)
+        out.paste(img, (self.left, self.top))
+        return out
+
+
+class Character:
+    def __init__(self, name):
+        self.name = name
+        self.dir = os.path.join(ROOT, 'character', name)
+        self.out = os.path.join(self.dir, 'paperdoll')
+        self.src = os.path.join(self.out, 'src')
+        if not os.path.exists(os.path.join(self.dir, 'spritesheet.plist')):
+            sys.exit(f'no such character: {self.dir}/spritesheet.plist is missing')
+        self.sheet = Image.open(os.path.join(self.dir, 'spritesheet.png')).convert('RGBA')
+        with open(os.path.join(self.dir, 'spritesheet.plist'), 'rb') as f:
+            plist = plistlib.load(f)
+        self.cuts = {}
+        for key, v in plist['frames'].items():
+            m = re.fullmatch(r'(.+)/(\d+)\.png', key)
+            if not m:
+                sys.exit(f'{self.dir}/spritesheet.plist: frame "{key}" is not called <animation>/<number>.png')
+            anim, n = m.groups()
+            anim = anim[len(name) + 1:] if anim.startswith(name + '_') else anim
+            self.cuts[(anim, int(n))] = Cut(v)
+        self.frames = sorted(self.cuts)
+        cfg = load_json(os.path.join(self.src, 'config.json'))
+        if cfg is None:
+            sys.exit(f'{self.src}/config.json is missing: {name} has no paperdoll yet. Start with "init {name}"')
+        self.letter, self.cls, self.color = {}, {}, {}
+        for k, (ch, cls) in cfg['palette'].items():
+            self.letter[rgb(k)], self.cls[rgb(k)], self.color[ch] = ch, cls, rgb(k)
+        self.trusted = set(cfg.get('trusted', []))
+        self.config = cfg
+
+    def select(self, anims):
+        if not anims:
+            return self.frames
+        want = anims.split(',')
+        out = []
+        for a in want:
+            hit = [f for f in self.frames if f[0] == a or f'{f[0]}/{f[1]}' == a]
+            if not hit:
+                sys.exit(f'no such animation: {a}')
+            out += hit
+        return out
+
+    def overrides(self, frame, kind='overrides'):
+        cache = self.__dict__.setdefault('_' + kind, {})
+        if frame[0] not in cache:
+            cache[frame[0]] = load_json(os.path.join(self.src, kind, frame[0] + '.json'), {})
+        data = cache[frame[0]]
+        if kind == 'overrides':
+            return data.get('*', []) + data.get(str(frame[1]), [])
+        return {**data.get('*', {}), **data.get(str(frame[1]), {})}
+
+    def mask_path(self, frame):
+        return os.path.join(self.src, 'masks', frame[0], f'{frame[1]}.png')
+
+
+class Frame:
+    """Pixels of one frame as {(x, y): rgba}, without the transparent ones."""
+
+    def __init__(self, char, key):
+        self.char, self.key = char, key
+        img = char.cuts[key].take(char.sheet)
+        self.w, self.h = img.size
+        p = img.load()
+        self.px = {(x, y): p[x, y] for y in range(self.h) for x in range(self.w) if p[x, y][3]}
+
+    def cls(self, q):
+        c = self.px.get(q)
+        if c is None:
+            return None
+        return self.char.cls.get(c[:3], 'other') if c[3] == 255 else 'fx'
+
+    def letter(self, q):
+        c = self.px.get(q)
+        return ' ' if c is None else '?' if c[3] < 255 else self.char.letter.get(c[:3], '?')
+
+
+def components(points, nb=N8):
+    points, out = set(points), []
+    while points:
+        todo, comp = [points.pop()], []
+        while todo:
+            x, y = todo.pop()
+            comp.append((x, y))
+            for dx, dy in nb:
+                q = (x + dx, y + dy)
+                if q in points:
+                    points.remove(q)
+                    todo.append(q)
+        out.append(comp)
+    return out
+
+
+# ---------------------------------------------------------------- segmentation
+
+def patch(fr, x, y, r):
+    px = fr.px
+    return tuple(px.get((x + i, y + j)) for j in range(-r, r + 1) for i in range(-r, r + 1))
+
+
+def heuristic(fr, exemplars):
+    """First guess. Classes of the palette: outline black cape cloth trim edge hair skin blade light fx."""
+    px, lab = fr.px, {}
+    cls = {q: fr.cls(q) for q in px}
+    opaque = [q for q in px if cls[q] != 'fx']
+    # A frame that is mostly unknown colours is a flash or a silhouette.
+    if not opaque or sum(cls[q] in ('other', 'light') for q in opaque) > 0.45 * len(opaque) \
+            or ({'trim', 'cape'} & set(fr.char.cls.values())
+                and not any(c in ('trim', 'cape') for c in cls.values())):
+        return {q: FX for q in px}
+    for q, c in cls.items():
+        if c == 'fx':
+            lab[q] = FX
+        elif c == 'blade':
+            lab[q] = WEAPON
+        elif c in ('hair', 'skin'):
+            lab[q] = BODY
+        elif c == 'cape':
+            lab[q] = CAPE
+        elif c == 'trim':
+            lab[q] = ARMOR
+    # Lone blade-coloured pixels are not a weapon.
+    for comp in components([q for q in lab if lab[q] == WEAPON]):
+        if len(comp) < 6:
+            for q in comp:
+                del lab[q]
+    weapon = {q for q in lab if lab[q] == WEAPON}
+    if weapon:
+        for _ in range(2):
+            for (x, y) in list(px):
+                if (x, y) in weapon or cls[(x, y)] not in ('other', 'light', 'hair'):
+                    continue
+                if sum((x + dx, y + dy) in weapon for dx, dy in N8) >= 5:
+                    weapon.add((x, y))
+                    lab[(x, y)] = WEAPON
+
+    solid = [q for q in opaque if q not in weapon]
+    bottom = max(y for _, y in solid)
+    top = min(y for _, y in solid)
+    trims = sorted(y for (x, y) in lab if lab[(x, y)] == ARMOR)
+    hem = trims[int(len(trims) * 0.97)] if trims else (top + bottom) // 2
+    shin = bottom - fr.char.config.get('shin', 18)
+
+    def leg(q):
+        return BOOTS if q[1] >= shin else BODY
+
+    # Cloth (coat sleeves, trousers): coat above the hem, legs below it.
+    for q in solid:
+        if cls[q] == 'cloth':
+            lab[q] = ARMOR if q[1] < hem - 3 else leg(q)
+    # Edge colour: border of the cape, or knee and foot armour.
+    for comp in components([q for q in solid if cls[q] == 'edge']):
+        votes = Counter()
+        for x, y in comp:
+            for j in range(-2, 3):
+                for i in range(-2, 3):
+                    c = cls.get((x + i, y + j))
+                    if c in ('cape', 'cloth'):
+                        votes[c] += 1
+        for q in comp:
+            if votes['cape'] >= votes['cloth'] and votes:
+                lab[q] = CAPE
+            else:
+                lab[q] = leg(q) if q[1] >= hem - 3 else ARMOR
+
+    # What a hand-checked frame says about the same little patch of pixels beats all guesses.
+    if exemplars:
+        for q in solid:
+            best = None
+            for r, need in ((3, 1), (2, 1), (1, 3)):
+                v = exemplars[r].get(patch(fr, q[0], q[1], r))
+                if v and len(set(patch(fr, q[0], q[1], r))) >= (3 if r > 1 else 4):
+                    (l, n), total = v.most_common(1)[0], sum(v.values())
+                    if n >= need and n >= 0.8 * total:
+                        best = l
+                        break
+            if best not in (None, WEAPON, FX):
+                lab[q] = best
+
+    # Everything else (the blacks) goes to the nearest known region, walking over black pixels.
+    dist, todo = {}, deque()
+    order = {BODY: 0, GAUNTLETS: 1, BOOTS: 2, ARMOR: 3, CAPE: 4}
+    for q in sorted((q for q in solid if q in lab), key=lambda q: (order.get(lab[q], 9), q[1], q[0])):
+        dist[q] = 0
+        todo.append(q)
+    for comp_pass in (0, 1):
+        while todo:
+            x, y = todo.popleft()
+            for dx, dy in N8 if comp_pass else N4:
+                q = (x + dx, y + dy)
+                if q in px and q not in lab and q not in weapon:
+                    lab[q] = lab[(x, y)]
+                    todo.append(q)
+        todo.extend(q for q in solid if q in lab)
+    for q in px:
+        lab.setdefault(q, FX)
+    return lab
+
+
+def smooth(fr, lab):
+    """Gives small bits inside the cape to the cape, and removes single stray pixels of a region."""
+    for l in (ARMOR, BOOTS, BODY):
+        for comp in components([q for q in lab if lab[q] == l], N4):
+            if len(comp) > 45 or any(fr.cls(q) in ('trim', 'hair', 'skin') for q in comp):
+                continue
+            near = Counter(lab.get((x + dx, y + dy), l) for x, y in comp for dx, dy in N4)
+            del near[l]
+            if near and near[CAPE] > 0.7 * sum(near.values()):
+                for q in comp:
+                    lab[q] = CAPE
+    for _ in range(2):
+        for (x, y), l in list(lab.items()):
+            if l in (WEAPON, FX):
+                continue
+            near = [lab[(x + dx, y + dy)] for dx, dy in N8 if (x + dx, y + dy) in lab]
+            if l not in near and near:
+                new = Counter(n for n in near if n not in (WEAPON, FX)).most_common(1)
+                if new:
+                    lab[(x, y)] = new[0][0]
+
+
+def in_poly(poly, x, y):
+    inside = False
+    for i, (x1, y1) in enumerate(poly):
+        x0, y0 = poly[i - 1]
+        # On the border counts as inside.
+        if (min(x0, x1) <= x <= max(x0, x1) and min(y0, y1) <= y <= max(y0, y1)
+                and (x1 - x0) * (y - y0) == (y1 - y0) * (x - x0)):
+            return True
+        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+            inside = not inside
+    return inside
+
+
+def op_area(op, fr, lab):
+    if 'px' in op:
+        return [tuple(q) for q in op['px']]
+    if 'rows' in op:
+        return [(x, int(y)) for y, s in op['rows'].items()
+                for i in range(0, len(s), 2) for x in range(s[i], s[i + 1] + 1)]
+    if 'rect' in op:
+        x0, y0, x1, y1 = op['rect']
+        return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+    if 'poly' in op:
+        xs, ys = [p[0] for p in op['poly']], [p[1] for p in op['poly']]
+        return [(x, y) for y in range(min(ys), max(ys) + 1) for x in range(min(xs), max(xs) + 1)
+                if in_poly(op['poly'], x, y)]
+    if 'flood' in op:
+        start = tuple(op['flood'])
+        return next((c for c in components([q for q in lab if lab[q] == lab.get(start)], N4) if start in c), [])
+    return list(fr.px)
+
+
+def apply_overrides(fr, lab, resolve):
+    for op in fr.char.overrides(fr.key):
+        if 'paint' in op:
+            continue
+        if 'copy' in op:
+            a, n = op['copy'].rsplit('/', 1)
+            other, olab = resolve((a, int(n)))
+            dx, dy = op.get('dx', 0), op.get('dy', 0)
+            for (x, y), l in olab.items():
+                q = (x + dx, y + dy)
+                if fr.px.get(q) == other.px[(x, y)]:
+                    lab[q] = l
+            continue
+        to = LABELS.index(op['to'])
+        src = [LABELS.index(l) for l in op['from']] if 'from' in op else None
+        for q in op_area(op, fr, lab):
+            if q in lab and (src is None or lab[q] in src) and ('colors' not in op or fr.letter(q) in op['colors']):
+                lab[q] = to
+
+
+def segment(char, frames):
+    done, exemplars = {}, None
+
+    def resolve(key):
+        if key not in done:
+            fr = Frame(char, key)
+            lab = heuristic(fr, None if key[0] in char.trusted else exemplars)
+            smooth(fr, lab)
+            apply_overrides(fr, lab, resolve)
+            done[key] = (fr, lab)
+        return done[key]
+
+    for key in char.frames:
+        if key[0] in char.trusted:
+            resolve(key)
+    table = {1: {}, 2: {}, 3: {}}
+    for fr, lab in list(done.values()):
+        for (x, y), l in lab.items():
+            for r in table:
+                table[r].setdefault(patch(fr, x, y, r), Counter())[l] += 1
+    exemplars = table if done else None
+    for key in frames:
+        fr, lab = resolve(key)
+        img = Image.new('P', (fr.w, fr.h), 0)
+        img.putpalette([v for c in LABEL_RGB for v in c])
+        p = img.load()
+        for q, l in lab.items():
+            p[q] = l
+        path = char.mask_path(key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        img.save(path, transparency=0)
+    print(f'{char.name}: {len(frames)} masks')
+
+
+def load_mask(fr):
+    p = Image.open(fr.char.mask_path(fr.key)).load()
+    return {q: p[q] for q in fr.px}
+
+
+# ---------------------------------------------------------------- anchors
+
+def find_anchors(fr, lab):
+    """weapon: hilt (where the hand ends and the guard sits), tip, over: regions that hide the weapon
+    (a list of labels, or "all" when it is behind the whole body: then it is drawn on the _back layer).
+    Only by hand: "from": n hides the first n pixels from the hilt, "scale": length factor, "edge": -1 turns an axe
+    (1 keeps it; without the key the tool turns an axe whose edge the body would hide).
+    head: top (the pixel above the middle of the skull, along the axis of the head), face (1 looks right, -1 left),
+    view (front; away = turned from us, only the edge of the face is seen).
+    Only by hand: "view": "back" (no face), "tilt": degrees, positive = nods forward, -90 = lies on the back,
+    "over": regions in front of the hat (default ["gauntlets"]), "hidden": true."""
+    out = {}
+    wp = [q for q in lab if lab[q] == WEAPON]
+    if wp:
+        cx, cy = sum(x for x, _ in wp) / len(wp), sum(y for _, y in wp) / len(wp)
+        sxx = sum((x - cx) ** 2 for x, _ in wp)
+        syy = sum((y - cy) ** 2 for _, y in wp)
+        sxy = sum((x - cx) * (y - cy) for x, y in wp)
+        a = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        ux, uy = math.cos(a), math.sin(a)
+        ts = [(x - cx) * ux + (y - cy) * uy for x, y in wp]
+        ends = [(cx + ux * t, cy + uy * t) for t in (min(ts), max(ts))]
+        arm = [q for q in lab if lab[q] not in (WEAPON, FX)] or wp
+        mid = (sum(x for x, _ in arm) / len(arm), sum(y for _, y in arm) / len(arm))
+        ends.sort(key=lambda e: math.dist(e, mid))
+        # The guard is the widest place: pull the hilt there if it is near that end.
+        out['weapon'] = {'hilt': [round(v) for v in ends[0]], 'tip': [round(v) for v in ends[1]],
+                         'over': ['gauntlets']}
+    hair = [q for q in lab if lab[q] == BODY and fr.cls(q) in ('hair', 'skin')]
+    skin = [q for q in hair if fr.cls(q) == 'skin']
+    if hair:
+        big = max(components(hair), key=len)
+        light = [q for q in big if fr.cls(q) == 'hair'] or big
+        if skin:
+            sx, sy = sum(x for x, _ in skin) / len(skin), sum(y for _, y in skin) / len(skin)
+            light = [q for q in light if abs(q[0] - sx) < 9 and sy - 12 < q[1] < sy + 2] or light
+        else:
+            sx = None
+        ty = min(y for _, y in light)
+        row = [x for x, y in light if y <= ty + 1]
+        head = {'top': [round(sum(row) / len(row)), ty - 1],
+                'face': -1 if sx is not None and sx < sum(x for x, _ in light) / len(light) else 1}
+        out['head'] = head
+        skull, full = fr.char.config.get('skull', 7), fr.char.config.get('face', 13)
+        gap = min((y for _, y in skin), default=0) - head['top'][1]
+        if len(skin) >= full and gap >= skull:
+            # A whole upright face: measure from it, because locks that blow about would move a hat.
+            back = 0.9 if len(skin) > full + 2 else 1.9 if len(skin) > full else 2.5
+            head['top'] = [round(sx - back * head['face']), head['top'][1] + gap - skull]
+        elif 2 <= len(skin) < full / 2 and gap <= skull:
+            head['view'] = 'away'
+    return out
+
+
+def anchors(fr, lab):
+    out = find_anchors(fr, lab)
+    for k, v in fr.char.overrides(fr.key, 'anchors').items():
+        if v is None:
+            out.pop(k, None)
+        else:
+            out[k] = {**out.get(k, {}), **v}
+    return out
+
+
+# ---------------------------------------------------------------- taking pieces off
+
+def unarmed(fr, lab, anch):
+    """The frame without its weapon: (pixels, labels). Covered places are filled from both sides of the blade."""
+    px = {q: c for q, c in fr.px.items() if lab[q] != WEAPON}
+    ulab = {q: l for q, l in lab.items() if l != WEAPON}
+    wp = [q for q in lab if lab[q] == WEAPON]
+    if wp:
+        w = anch.get('weapon')
+        dirs = [(1, 0), (0, 1)]
+        if w:
+            dx, dy = w['tip'][0] - w['hilt'][0], w['tip'][1] - w['hilt'][1]
+            dirs = [(1, 0)] if abs(dy) >= abs(dx) else [(0, 1)]
+        fill = {}
+        for x, y in wp:
+            best = None
+            for dx, dy in dirs:
+                hits = []
+                for s in (1, -1):
+                    for n in range(1, 9):
+                        q = (x + s * n * dx, y + s * n * dy)
+                        if lab.get(q) != WEAPON:
+                            # Skip the outline next to the blade, it belongs to the blade's side.
+                            hits.append((n, q) if q in px and lab[q] != FX else None)
+                            break
+                    else:
+                        hits.append(None)
+                if all(hits):
+                    hit = min(hits)
+                    if best is None or hit < best:
+                        best = hit
+            if best:
+                fill[(x, y)] = (px[best[1]], lab[best[1]])
+        for q, (c, l) in fill.items():
+            px[q], ulab[q] = c, l
+    for op in fr.char.overrides(fr.key):
+        if 'paint' in op:
+            for q in op_area(op, fr, lab):
+                if lab.get(q) != WEAPON:
+                    continue
+                if op['paint']:
+                    px[q], ulab[q] = rgb(op['paint']) + (255,), LABELS.index(op['to'])
+                else:
+                    px.pop(q, None)
+                    ulab.pop(q, None)
+    return px, ulab
+
+
+def naked(fr, px, lab):
+    """The body below the clothes: no cape, and plain dark underclothes in the shape of the coat, gloves and boots."""
+    black = rgb(fr.char.config.get('outline', '#000000')) + (255,)
+    ramp = [rgb(c) for c in fr.char.config.get('underclothes', ['#101014', '#1c1c22', '#2a2a32'])]
+    out = {q: c for q, c in px.items() if lab[q] in (BODY, FX)}
+    for q, c in px.items():
+        if lab[q] in (ARMOR, GAUNTLETS, BOOTS):
+            lum = luminance(c)
+            i = 0 if lum < 30 else 1 if lum < 90 else 2
+            out[q] = (ramp[min(i, len(ramp) - 1)] if lum >= 4 else black[:3]) + (255,)
+    # Where the cape was, the underclothes need an outline. (The body itself must stay as painted: nothing covers it.)
+    for (x, y), l in lab.items():
+        if l in (ARMOR, GAUNTLETS, BOOTS) and any(lab.get((x + dx, y + dy)) == CAPE for dx, dy in N4):
+            out[(x, y)] = black
+    return out
+
+
+def luminance(c):
+    return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+
+
+# ---------------------------------------------------------------- items
+
+def color_map(char, recipe):
+    out = {}
+    for key, c in recipe.get('map', {}).items():
+        for old in [rgb(key)] if re.fullmatch('#[0-9a-fA-F]{6}', key) else [char.color.get(ch) for ch in key]:
+            out[old] = rgb(c)
+    return out
+
+
+def recolor(fr, px, lab, label, recipe):
+    """Ramp recolour. recipe:
+      "map": {"<letters of the palette>" or "#rrggbb": "#rrggbb", ...}   direct replacements
+      "fill": "#rrggbb"      the black inside of the piece; its outline stays black
+      "shade": "#rrggbb"     (optional) black inside that touches the outline on the lower/back side
+      "light": "#rrggbb"     (optional) black inside that touches the outline on the upper/front side
+      "outline": "#rrggbb"   (optional) colour of the outline, default: as painted
+    A dark pixel is outline when it touches the background or another region."""
+    mapping = color_map(fr.char, recipe)
+    dark = {q for q, l in lab.items() if l == label and luminance(px[q]) < 20}
+    edge = {(x, y) for (x, y) in dark if any(lab.get((x + dx, y + dy)) != label for dx, dy in N4)}
+    out = {}
+    for q, l in lab.items():
+        if l != label:
+            continue
+        x, y = q
+        c = px[q]
+        if q in dark:
+            if q in edge:
+                new = rgb(recipe['outline']) if 'outline' in recipe else c[:3]
+            elif 'shade' in recipe and ((x, y + 1) in edge or (x - 1, y) in edge):
+                new = rgb(recipe['shade'])
+            elif 'light' in recipe and ((x, y - 1) in edge or (x + 1, y) in edge):
+                new = rgb(recipe['light'])
+            else:
+                new = rgb(recipe['fill']) if 'fill' in recipe else c[:3]
+        else:
+            new = mapping.get(c[:3], c[:3])
+        out[q] = new + (c[3],)
+    return out
+
+
+def steps(p, q):
+    """Pixels of a clean line from p to q: one per column (or row) of the longer side. Yields (major, x, y)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    n = max(round(max(abs(dx), abs(dy))), 1)
+    return [(i, math.floor(p[0] + dx * i / n + 0.5), math.floor(p[1] + dy * i / n + 0.5)) for i in range(n + 1)]
+
+
+def draw_weapon(anch, recipe, full):
+    """Draws the weapon along hilt -> tip. Lengths are pixels of a weapon seen from the side; they shrink with the
+    baked weapon when that is foreshortened (full = its length from the side). recipe:
+      "length", "grip": length beyond the guard and below it, "bands": colours across the blade or shaft, upper side
+      first, "point": length of the tapered tip, "outline", "guard": {"half", "color", "light"},
+      "gripColors", "head": {"at", "offset", "rows": [...], "colors": {...}}  sprite-like axe head: a row per pixel
+      along the shaft (towards the tip), characters going outwards from the shaft. "small": {"below": 0.6, "at",
+      "offset", "rows"} in it is the head for frames where the weapon is foreshortened below that scale."""
+    hx, hy = anch['hilt']
+    tx, ty = anch['tip']
+    d = math.hypot(tx - hx, ty - hy) or 1
+    ux, uy = (tx - hx) / d, (ty - hy) / d
+    scale = anch.get('scale') or min(1.0, max(0.35, d / full))
+    length = recipe['length'] * scale
+    steep = abs(uy) > abs(ux)
+    out = {}
+    minor = (1, 0) if steep else (0, 1)
+    bands = [rgb(c) for c in recipe['bands']]
+    # Diagonal lines look thinner when they are stacked along one axis.
+    if max(abs(ux), abs(uy)) < 0.85 and recipe.get('thicken', True):
+        bands.insert(len(bands) // 2, bands[len(bands) // 2])
+    lo = -(len(bands) // 2)
+    end = (hx + ux * length, hy + uy * length)
+    line = steps((hx, hy), end)
+    point = recipe.get('point', 0) * scale
+    for i, x, y in line:
+        left = len(line) - 1 - i
+        for k, c in enumerate(bands):
+            o = lo + k
+            if point and left < point and abs(o) > left * (len(bands) / 2) / point:
+                continue
+            out[(x + minor[0] * o, y + minor[1] * o)] = c
+    if recipe.get('grip'):
+        g = [rgb(c) for c in recipe.get('gripColors', recipe['bands'])]
+        for i, x, y in steps((hx, hy), (hx - ux * recipe['grip'], hy - uy * recipe['grip'])):
+            for k, c in enumerate(g):
+                o = -(len(g) // 2) + k
+                out.setdefault((x + minor[0] * o, y + minor[1] * o), c)
+    if 'guard' in recipe:
+        g = recipe['guard']
+        half = g['half']
+        a, b = (hx - uy * half, hy + ux * half), (hx + uy * half, hy - ux * half)
+        pts = steps(a, b)
+        for i, x, y in pts:
+            out[(x, y)] = rgb(g['light'] if 0 < i < len(pts) - 1 else g['color'])
+            if g.get('thick'):
+                out[(x + round(ux), y + round(uy))] = rgb(g['color'])
+    if 'head' in recipe:
+        h = recipe['head']
+        if scale < h.get('small', {}).get('below', 0):
+            h = {**h, **h['small']}
+        colors = {k: rgb(v) for k, v in h['colors'].items()}
+        side = anch.get('edge', 1)
+        vx, vy = -uy * side, ux * side
+        rows, at = h['rows'], h['at'] * scale
+        cols = max(len(r) for r in rows)
+        reach = len(rows) + cols + 4
+        ox, oy = hx + ux * at, hy + uy * at
+        for y in range(int(oy) - reach, int(oy) + reach + 1):
+            for x in range(int(ox) - reach, int(ox) + reach + 1):
+                t = (x - ox) * ux + (y - oy) * uy
+                s = (x - ox) * vx + (y - oy) * vy - h.get('offset', 0)
+                r, c = math.floor(t + 0.5), math.floor(s + 0.5)
+                if 0 <= r < len(rows) and 0 <= c < len(rows[r]) and rows[r][c] in colors:
+                    out[(x, y)] = colors[rows[r][c]]
+    line = rgb(recipe['outline'])
+    for x, y in list(out):
+        for dx, dy in N4:
+            out.setdefault((x + dx, y + dy), line)
+    return {q: c + (255,) for q, c in out.items()}
+
+
+def place_weapon(fr, w, recipe, full, ulab, baked):
+    """draw_weapon, cut where the body hides it. Returns (pixels, on the back layer?)."""
+    hx, hy = w['hilt']
+    d = math.dist(w['hilt'], w['tip']) or 1
+    ux, uy = (w['tip'][0] - hx) / d, (w['tip'][1] - hy) / d
+    over = w.get('over', [])
+    hide = set(range(len(LABELS))) if over == 'all' else {LABELS.index(l) for l in over}
+
+    def draw(anch):
+        pts = draw_weapon(anch, recipe, full)
+        if 'from' in w:
+            pts = {q: c for q, c in pts.items() if (q[0] - hx) * ux + (q[1] - hy) * uy >= w['from']}
+        return {q: c for q, c in pts.items() if ulab.get(q, NONE) == NONE or ulab[q] not in hide}
+
+    w = dict(w)
+    w.setdefault('scale', min(1.0, max(0.35, d / full)))
+    pts = draw(w)
+    # The hilt is out of sight behind the body and so is most of a short weapon: push it out along its line, up to
+    # where the tip of the baked weapon is. Nobody sees the hilt move, but without this the weapon would vanish.
+    if over == 'all' and 'from' in w:
+        room, want = d - recipe['length'] * w['scale'], 0.8 * sum(q not in ulab for q in baked)
+        if 'head' in recipe:
+            want = max(want, 1.4 * sum(ch in recipe['head']['colors'] for r in recipe['head']['rows'] for ch in r))
+        push = 0
+        while len(pts) < want and push + 1 <= room:
+            push += 1
+            pts = draw({**w, 'hilt': [hx + ux * push, hy + uy * push],
+                        'tip': [w['tip'][0] + ux * push, w['tip'][1] + uy * push]})
+    # An axe edge that would be hidden by the body is turned to the other side, unless the anchors say which side.
+    if over == 'all' and 'head' in recipe and 'edge' not in w:
+        other = draw({**w, 'edge': -1})
+        if len(other) > 1.3 * len(pts):
+            pts = other
+    return pts, over == 'all'
+
+
+def turned(sprite):
+    """A quarter turn clockwise."""
+    rows, (ax, ay) = sprite
+    width = max(len(r) for r in rows)
+    rows = [r.ljust(width) for r in rows]
+    return [''.join(rows[len(rows) - 1 - x][y] for x in range(len(rows))) for y in range(width)], \
+        [len(rows) - 1 - ay, ax]
+
+
+def leaned(sprite, per):
+    """A small clean tilt: every `per` columns go one pixel further down (up when per < 0), lines stay whole."""
+    rows, (ax, ay) = sprite
+    width = max(len(r) for r in rows)
+    drop = [(x - ax + abs(per) // 2) // abs(per) * (1 if per > 0 else -1) for x in range(width)]
+    lo = min(drop)
+    out = [[' '] * width for _ in range(len(rows) + max(drop) - lo)]
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            out[y + drop[x] - lo][x] = ch
+    return [''.join(r) for r in out], [ax, ay - lo]
+
+
+def pick_view(recipe, view, tilt):
+    """The drawing (rows, at) for this view of the head that is closest to the tilt. Quarter turns are exact, what is
+    left of the tilt is a lean of about 15 or 27 degrees."""
+    drawn = {('front', 0): recipe}
+    for name, r in recipe.get('views', {}).items():
+        v, _, t = name.partition('@')
+        drawn[(v, int(t or 0))] = r
+    for v in {'front': ['front'], 'away': ['away', 'front'], 'back': ['back', 'away', 'front']}[view]:
+        found = []
+        for dv, t in drawn:
+            for q in range(4 if dv == v else 0):
+                rest = (tilt - t - 90 * q + 180) % 360 - 180
+                found.append((abs(rest), t != 0, rest, q, t))
+        if found:
+            break
+    _, _, rest, q, t = min(found)
+    sprite = drawn[(v, t)]['rows'], drawn[(v, t)]['at']
+    if abs(rest) >= 8:
+        sprite = leaned(sprite, (4 if abs(rest) < 24 else 2) * (1 if rest > 0 else -1))
+    for _ in range(q):
+        sprite = turned(sprite)
+    return sprite
+
+
+def draw_headgear(anch, recipe):
+    """recipe: "rows" (text, drawn looking right), "colors", "at": [x, y] = the place in rows on the top of the skull
+    (it may be outside of the drawing). "views": {"<view>[@<tilt>]": {"rows", "at"}} are more drawings with the same
+    colors: view front (the default), away (the face is turned away, only its edge is seen) or back; tilt in degrees,
+    positive = nods forward. Every tilt is made from what there is (see pick_view); draw "@20" and the like only
+    when that is not good enough."""
+    out = {}
+    rows, (ax, ay) = pick_view(recipe, anch.get('view', 'front'), anch.get('tilt', 0))
+    for j, row in enumerate(rows):
+        for i, ch in enumerate(row):
+            if ch in recipe['colors']:
+                q = (anch['top'][0] + (i - ax) * anch['face'], anch['top'][1] + j - ay)
+                out[q] = rgb(recipe['colors'][ch]) + (255,)
+    return out
+
+
+def check_recipe(path, r):
+    def bad(text):
+        sys.exit(f'{path}: {text}')
+
+    def colours(v, where):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                colours(x, f'{where}.{k}')
+        elif isinstance(v, list):
+            for x in v:
+                colours(x, where)
+        elif not isinstance(v, str) or not re.fullmatch('#[0-9a-fA-F]{6}', v):
+            bad(f'{where}: {v!r} is not a colour like "#a0b0c0"')
+
+    def drawing(d, where):
+        for k in ('rows', 'at'):
+            if k not in d:
+                bad(f'{where}"{k}" is missing')
+        unknown = set(''.join(d['rows'])) - set(r['colors']) - set(' .')
+        if unknown:
+            bad(f'{where}rows use {"".join(sorted(unknown))!r}, which "colors" does not have')
+
+    if r.get('slot') not in FRONT_ORDER:
+        bad(f'"slot" must be one of {", ".join(FRONT_ORDER)}')
+    for k in ('map', 'fill', 'shade', 'light', 'outline', 'bands', 'gripColors', 'colors'):
+        if k in r:
+            colours(r[k], k)
+    if r['slot'] == 'headgear':
+        if 'colors' not in r:
+            bad('"colors" is missing')
+        drawing(r, '')
+        for name, d in r.get('views', {}).items():
+            if not re.fullmatch(r'(front|away|back)(@-?\d+)?', name):
+                bad(f'view "{name}" must be front, away or back, with an optional tilt like "away@-20"')
+            drawing(d, f'view {name}: ')
+    elif r['slot'] == 'weapon' and not r.get('baked'):
+        for k in ('length', 'bands', 'outline'):
+            if k not in r:
+                bad(f'"{k}" is missing')
+
+
+def load_recipe(name, char):
+    path = name if name.endswith('.json') else os.path.join(ITEMS, name, 'paperdoll.json')
+    r = load_json(path)
+    if r is None:
+        sys.exit(f'no recipe: {path}')
+    # A recipe may have different values for one character.
+    r = {**r, **r.get('characters', {}).get(char.name, {})}
+    check_recipe(path, r)
+    return r
+
+
+def put(char, pixels, key, pts):
+    """Writes frame pixels to a sheet; returns how many did not fit on it."""
+    lost, spot = 0, char.cuts[key].spot
+    for (x, y), c in pts.items():
+        q = spot(x, y)
+        if q:
+            pixels[q] = c
+        else:
+            lost += 1
+    return lost
+
+
+def split_baked(fr, lab, anch, ulab):
+    """The baked weapon as (front, back): a weapon behind the body goes under it, so that a hat covers it too."""
+    behind = anch.get('weapon', {}).get('over') == 'all'
+    two = {}, {}
+    for q in lab:
+        if lab[q] == WEAPON:
+            two[behind and q not in ulab][q] = fr.px[q]
+    return two
+
+
+def item_layers(char, recipe, work, lost=None):
+    """(front, back) sheets of an item for this character. lost: Counter of pixels per frame that did not fit."""
+    front, back = Image.new('RGBA', char.sheet.size), Image.new('RGBA', char.sheet.size)
+    fp, bp = front.load(), back.load()
+    slot, full = recipe['slot'], char.config.get('weaponLength', 32)
+    for key, (fr, lab, anch, px, ulab) in work.items():
+        pts, under = {}, {}
+        own = recipe.get('anchors', {}).get(f'{key[0]}/{key[1]}', {})
+        if slot == 'weapon':
+            w = anch.get('weapon')
+            if not w:
+                continue
+            w = {**w, **own}
+            baked = {q: fr.px[q] for q in lab if lab[q] == WEAPON}
+            if recipe.get('baked'):
+                colors = color_map(char, recipe)
+                pts = {q: colors.get(c[:3], c[:3]) + (c[3],) for q, c in baked.items()}
+                # Optional other colours for the guard, by palette letter.
+                hx, hy = w['hilt']
+                d = math.dist(w['hilt'], w['tip']) or 1
+                ux, uy = (w['tip'][0] - hx) / d, (w['tip'][1] - hy) / d
+                for (x, y) in pts:
+                    c = recipe.get('guard', {}).get(fr.letter((x, y)))
+                    if c and abs((x - hx) * ux + (y - hy) * uy) <= recipe.get('guardDepth', 1.6):
+                        pts[(x, y)] = rgb(c) + (255,)
+                under = {q: pts.pop(q) for q in split_baked(fr, lab, anch, ulab)[1]}
+            else:
+                pts, to_back = place_weapon(fr, w, recipe, full, ulab, baked)
+                if to_back:
+                    pts, under = {}, pts
+        elif slot == 'headgear':
+            h = {**anch.get('head', {}), **own}
+            if not h or h.get('hidden'):
+                continue
+            # Hands in front of the face stay in front of the hat.
+            hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
+            pts = {q: c for q, c in draw_headgear(h, recipe).items() if ulab.get(q) not in hide}
+        else:
+            pts = recolor(fr, px, ulab, LABELS.index(slot), recipe)
+        n = put(char, fp, key, pts) + put(char, bp, key, under)
+        if n and lost is not None:
+            lost[key] += n
+    return front, back
+
+
+# ---------------------------------------------------------------- build, verify, review
+
+def prepare(char, frames=None):
+    work = {}
+    for key in frames or char.frames:
+        fr = Frame(char, key)
+        if not os.path.exists(char.mask_path(key)):
+            sys.exit(f'{char.mask_path(key)} is missing: run segment first')
+        lab = load_mask(fr)
+        anch = anchors(fr, lab)
+        work[key] = (fr, lab, anch) + unarmed(fr, lab, anch)
+    return work
+
+
+def char_layers(char, work):
+    sheets = {n: Image.new('RGBA', char.sheet.size) for n in ['base', 'weapon_back'] + FRONT_ORDER}
+    px_of = {n: s.load() for n, s in sheets.items()}
+    for key, (fr, lab, anch, px, ulab) in work.items():
+        put(char, px_of['base'], key, naked(fr, px, ulab))
+        for l, name in enumerate(LABELS):
+            if name in px_of:
+                put(char, px_of[name], key, {q: px[q] for q in ulab if ulab[q] == l})
+        front, back = split_baked(fr, lab, anch, ulab)
+        put(char, px_of['weapon'], key, front)
+        put(char, px_of['weapon_back'], key, back)
+    return sheets
+
+
+def save(img, path):
+    """Writes the sheet, or removes an old one when there is nothing on it."""
+    if img.getbbox() is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    img.save(path, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+def all_items():
+    return sorted(d for d in os.listdir(ITEMS) if os.path.exists(os.path.join(ITEMS, d, 'paperdoll.json')))
+
+
+def build(char, items):
+    work = prepare(char)
+    if items is None:
+        for name, img in char_layers(char, work).items():
+            save(img, os.path.join(char.out, name + '.png'))
+    for item in items if items is not None else all_items():
+        lost = Counter()
+        front, back = item_layers(char, load_recipe(item, char), work, lost)
+        if lost:
+            print(f'note: {item}: {sum(lost.values())} pixels are outside of the frame in the sheet, most in',
+                  ', '.join(f'{a}/{n} ({v})' for (a, n), v in lost.most_common(4)))
+        d = os.path.join(ITEMS, item, 'paperdoll')
+        save(front, os.path.join(d, char.name + '.png'))
+        save(back, os.path.join(d, char.name + '_back.png'))
+
+
+def composite(size, base, pieces):
+    """pieces: {slot: (front, back)}; the same order as the game."""
+    out = Image.new('RGBA', size)
+    for slot in BACK_ORDER:
+        if pieces.get(slot) and pieces[slot][1]:
+            out.alpha_composite(pieces[slot][1])
+    out.alpha_composite(base)
+    for slot in FRONT_ORDER:
+        if pieces.get(slot) and pieces[slot][0]:
+            out.alpha_composite(pieces[slot][0])
+    return out
+
+
+def load_layer(path):
+    return Image.open(path).convert('RGBA') if os.path.exists(path) else None
+
+
+def default_pieces(char):
+    return {s: (load_layer(os.path.join(char.out, s + '.png')), load_layer(os.path.join(char.out, s + '_back.png')))
+            for s in FRONT_ORDER}
+
+
+def verify(char):
+    errors = 0
+
+    def error(text):
+        nonlocal errors
+        errors += 1
+        print('ERROR', text)
+
+    base = load_layer(os.path.join(char.out, 'base.png'))
+    if base is None:
+        error(f'{char.out}/base.png is missing: run build')
+        return errors
+    pieces = default_pieces(char)
+    for name, img in [('base', base)] + [(s, i) for s, two in pieces.items() for i in two]:
+        if img and img.size != char.sheet.size:
+            error(f'{name}: size {img.size}, expected {char.sheet.size}')
+    if errors:
+        return errors
+    got = composite(char.sheet.size, base, pieces)
+    for key, cut in char.cuts.items():
+        a, b = cut.take(char.sheet), cut.take(got)
+        pa, pb = a.load(), b.load()
+        bad = [(x, y) for y in range(a.height) for x in range(a.width)
+               if pa[x, y] != pb[x, y] and (pa[x, y][3] or pb[x, y][3])]
+        if bad:
+            error(f'{key[0]}/{key[1]}: base + default pieces differ from the sheet in {len(bad)} pixels, '
+                  f'first at {bad[0]}')
+    work = prepare(char)
+    for item in all_items():
+        recipe = load_recipe(item, char)
+        built = []
+        for suffix in ('', '_back'):
+            path = os.path.join(ITEMS, item, 'paperdoll', char.name + suffix + '.png')
+            layer = load_layer(path)
+            if layer and layer.size != char.sheet.size:
+                error(f'{path}: size {layer.size}, expected {char.sheet.size}')
+            built.append(layer)
+        if not any(built):
+            error(f'{item}: no layer for {char.name}: run build --items {item}')
+            continue
+        fresh = item_layers(char, recipe, work)
+        for suffix, old, new in zip(('', '_back'), built, fresh):
+            if (old.tobytes() if old else None) != (new.tobytes() if new.getbbox() else None):
+                error(f'{item}: {char.name}{suffix}.png is out of date: run build --items {item}')
+        # Colours of the slot that the recipe forgot: they stay as the character's own piece has them.
+        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots'):
+            known, holes, where = color_map(char, recipe), Counter(), {}
+            for key, (fr, lab, anch, px, ulab) in work.items():
+                for q, l in ulab.items():
+                    if l == LABELS.index(recipe['slot']) and luminance(px[q]) >= 20 and px[q][:3] not in known:
+                        name = char.letter.get(px[q][:3]) or '#%02x%02x%02x' % px[q][:3]
+                        holes[name] += 1
+                        where.setdefault(name, f'{key[0]}/{key[1]} {q}')
+            for ch, n in holes.most_common(8):
+                print(f'note: {item} does not recolour {ch!r}: {n} pixels, first in {where[ch]}')
+    print(f'{char.name}: {errors} errors, {len(char.cuts)} frames checked')
+    return errors
+
+
+def contact(char, frames, sheets, zoom, out, width=1900, titles=('',)):
+    """sheets: the images to show side by side for every frame"""
+    box = None
+    for s in sheets:
+        for k in frames:
+            b = char.cuts[k].take(s).getbbox()
+            if b:
+                box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    if box is None:
+        sys.exit('nothing to show in these frames')
+    box = (max(0, box[0] - 1), max(0, box[1] - 1), box[2] + 1, box[3] + 1)
+    w, h = (box[2] - box[0]) * zoom, (box[3] - box[1]) * zoom + 11
+    cols = max(1, min(len(frames), width // (w * len(sheets) + 4)))
+    cw = w * len(sheets) + 4
+    img = Image.new('RGBA', (cols * cw, -(-len(frames) // cols) * h), (122, 130, 148, 255))
+    d = ImageDraw.Draw(img)
+    for i, k in enumerate(frames):
+        x, y = i % cols * cw, i // cols * h
+        for j, s in enumerate(sheets):
+            t = char.cuts[k].take(s).crop(box).resize((w, h - 11), Image.NEAREST)
+            img.alpha_composite(t, (x + j * w, y + 11))
+        text = f'{k[0]}/{k[1]} {titles[0] if i == 0 else ""}'
+        d.text((x + 2, y), text[:cw // 7], fill='white')
+    if os.path.dirname(out):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+    img.convert('RGB').save(out)
+    print('wrote', out, img.size)
+
+
+def review(char, items, frames, zoom, out, pairs, work=None):
+    pieces = default_pieces(char)
+    base = load_layer(os.path.join(char.out, 'base.png'))
+    if base is None:
+        sys.exit(f'{char.out}/base.png is missing: run build')
+    for item in items:
+        recipe = load_recipe(item, char)
+        work = work or prepare(char, frames)
+        pieces[recipe['slot']] = item_layers(char, recipe, work)
+    looks = composite(char.sheet.size, base, pieces)
+    contact(char, frames, [char.sheet, looks] if pairs else [looks], zoom, out, titles=('+'.join(os.path.basename(n) for n in items),))
+
+
+def init(name):
+    """A first config.json: every colour of the sheet gets a letter; the classes are for a human to fill in."""
+    d = os.path.join(ROOT, 'character', name)
+    path = os.path.join(d, 'paperdoll', 'src', 'config.json')
+    if os.path.exists(path):
+        sys.exit(f'{path} exists already')
+    sheet = Image.open(os.path.join(d, 'spritesheet.png')).convert('RGBA')
+    count = Counter()
+    for n, c in sheet.getcolors(sheet.width * sheet.height):
+        if c[3] == 255:
+            count[c[:3]] += n
+    free = [chr(i) for i in list(range(97, 123)) + list(range(65, 91)) + list(range(48, 58)) + list(range(0xc0, 0x17f))]
+    if len(count) > len(free):
+        rare = sum(n for _, n in count.most_common()[len(free):])
+        print(f'note: {name} has {len(count)} colours: the {len(count) - len(free)} rarest ({rare} pixels) get no letter')
+        count = Counter(dict(count.most_common(len(free))))
+    lines, letters = [], iter(free)
+    for c, n in count.most_common():
+        cls, ch = ('outline', '#') if c == (0, 0, 0) else ('other', next(letters))
+        lines.append(f'  "#{c[0]:02x}{c[1]:02x}{c[2]:02x}": ["{ch}", "{cls}"]')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as f:
+        f.write('{\n "weaponLength": 32,\n "shin": 18,\n "trusted": [],\n "palette": {\n' + ',\n'.join(lines) + '\n }\n}\n')
+    print('wrote', path)
+    print('Now give the colours their class: outline black cape cloth trim edge hair skin blade light (see heuristic())')
+
+
+def new_item(char, item, slot, like):
+    """A first recipe: the ramp of the icon laid over the colours that the character has in this slot."""
+    path = os.path.join(ITEMS, item, 'paperdoll.json')
+    if os.path.exists(path):
+        sys.exit(f'{path} exists already')
+    if not os.path.isdir(os.path.dirname(path)):
+        sys.exit(f'{os.path.dirname(path)} is missing: make the item and its icon.png first')
+    if like:
+        recipe = load_json(os.path.join(ITEMS, like, 'paperdoll.json'))
+        if recipe is None:
+            sys.exit(f'{like} has no recipe')
+    elif slot in ('armor', 'cape', 'gauntlets', 'boots'):
+        icon = Image.open(os.path.join(os.path.dirname(path), 'icon.png')).convert('RGBA')
+        ramp = sorted({c[:3] for _, c in icon.getcolors(65536) if c[3] and luminance(c) >= 20}, key=luminance)
+        if not ramp:
+            sys.exit(f'{item}: the icon has no colours')
+        used = Counter()
+        for key in char.frames:
+            fr = Frame(char, key)
+            used.update(fr.letter(q) for q, l in load_mask(fr).items() if l == LABELS.index(slot))
+        rare = 0.002 * sum(used.values())
+        letters = sorted((c for c in used if c != '?' and used[c] > rare and luminance(char.color[c]) >= 20),
+                         key=lambda c: luminance(char.color[c]))
+        hexa = ['#%02x%02x%02x' % c for c in ramp]
+        recipe = {'slot': slot, 'fill': hexa[0],
+                  'map': {c: hexa[min(len(ramp) - 1, 1 + i * (len(ramp) - 1) // len(letters))] for i, c in enumerate(letters)}}
+    else:
+        sys.exit('say --slot armor, cape, gauntlets or boots, or --like <item> to start from another weapon or headgear')
+    with open(path, 'w') as f:
+        json.dump(recipe, f, indent=1)
+        f.write('\n')
+    print('wrote', path)
+
+
+def mask_sheet(char, frames, zoom, out):
+    over = Image.new('RGBA', char.sheet.size)
+    p = over.load()
+    for key in frames:
+        fr = Frame(char, key)
+        pts = {}
+        for q, l in load_mask(fr).items():
+            k = 0.45 + 0.55 * min(1, luminance(fr.px[q]) / 130)
+            pts[q] = tuple(int(v * k) for v in LABEL_RGB[l]) + (255,)
+        put(char, p, key, pts)
+    contact(char, frames, [char.sheet, over], zoom, out)
+
+
+def dump(char, name, labels):
+    if not re.fullmatch(r'.+/\d+', name):
+        sys.exit(f'{name}: a frame is called <animation>/<number>, for example idle/0')
+    a, n = name.rsplit('/', 1)
+    char.select(name)
+    fr = Frame(char, (a, int(n)))
+    lab = load_mask(fr) if labels else None
+    x0, x1 = min(x for x, _ in fr.px), max(x for x, _ in fr.px)
+    y0, y1 = min(y for _, y in fr.px), max(y for _, y in fr.px)
+    print(name, (x0, y0, x1, y1))
+    ruler = '    ' + ''.join(str(x // 10 % 10) if x % 10 == 0 else '.' if x % 5 == 0 else ' ' for x in range(x0, x1 + 1))
+    print(ruler + ('  ' + ruler if labels else ''))
+    for y in range(y0, y1 + 1):
+        row = ''.join(fr.letter((x, y)) for x in range(x0, x1 + 1))
+        if labels:
+            row += '  %3d ' % y + ''.join(LABEL_CHR[lab.get((x, y), 0)] for x in range(x0, x1 + 1))
+        print('%3d ' % y + row)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('command', choices=['segment', 'anchors', 'build', 'verify', 'sheet', 'masks', 'dump', 'init', 'new'])
+    ap.add_argument('character', nargs='?')
+    ap.add_argument('frame', nargs='?')
+    ap.add_argument('--items')
+    ap.add_argument('--anims')
+    ap.add_argument('--zoom', type=int, default=4)
+    ap.add_argument('--pairs', action='store_true', help='show the original next to the result')
+    ap.add_argument('--labels', action='store_true')
+    ap.add_argument('--all-items', action='store_true', help='sheet: one picture per item, -o is a folder')
+    ap.add_argument('--slot', choices=FRONT_ORDER)
+    ap.add_argument('--like', help='new: copy the recipe of this item')
+    ap.add_argument('-o', '--out')
+    a = ap.parse_args()
+    items = [i for i in a.items.split(',') if i] if a.items else None
+    if a.command == 'build' and not a.character:
+        base = os.path.join(ROOT, 'character')
+        for c in sorted(os.listdir(base)):
+            if os.path.exists(os.path.join(base, c, 'paperdoll', 'src', 'config.json')):
+                build(Character(c), items)
+        return 0
+    if not a.character:
+        ap.error('which character?')
+    if a.command == 'init':
+        init(a.character)
+        return 0
+    char = Character(a.character)
+    frames = char.select(a.anims)
+    if a.command in ('sheet', 'masks') and not a.out:
+        ap.error('-o is missing')
+    if a.command in ('dump', 'new') and not a.frame:
+        ap.error('which frame? For example idle/0' if a.command == 'dump' else 'which item?')
+    if a.command == 'new':
+        new_item(char, a.frame, a.slot, a.like)
+    elif a.command == 'segment':
+        segment(char, frames)
+    elif a.command == 'anchors':
+        for key in frames:
+            fr = Frame(char, key)
+            print(f'{key[0]}/{key[1]}', json.dumps(anchors(fr, load_mask(fr))))
+    elif a.command == 'build':
+        build(char, items)
+    elif a.command == 'verify':
+        return 1 if verify(char) else 0
+    elif a.command == 'sheet' and a.all_items:
+        work = prepare(char, frames)
+        for item in all_items():
+            review(char, [item], frames, a.zoom, os.path.join(a.out, item + '.png'), a.pairs, work)
+    elif a.command == 'sheet':
+        review(char, items or [], frames, a.zoom, a.out, a.pairs)
+    elif a.command == 'masks':
+        mask_sheet(char, frames, a.zoom, a.out)
+    elif a.command == 'dump':
+        dump(char, a.frame, a.labels)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

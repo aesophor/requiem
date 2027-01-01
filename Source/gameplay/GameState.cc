@@ -393,20 +393,15 @@ rapidjson::Value GameState::serializeInventory(const Character& character) const
   return json_util::serialize(_allocator,
                               make_pair("items", items),
                               make_pair("inventory", inventory),
-                              make_pair("equipmentSlots", equipmentSlots));
+                              make_pair("equipmentSlots", equipmentSlots),
+                              make_pair("hasDefaultEquipment", true));  // see deserializePlayerParty()
 }
 
 void GameState::deserializePlayerInventory(const rapidjson::Value& obj) const {
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
 
-  // Unequipping adds the item back to the inventory, which must not
-  // advance the quests of the previous session.
   player->getQuestBook().reset();
-  for (int type = 0; type < Equipment::Type::SIZE; type++) {
-    player->unequip(static_cast<Equipment::Type>(type), /*audio=*/false);
-  }
-
   deserializeInventory(obj, *player);
 }
 
@@ -469,6 +464,7 @@ void GameState::deserializeInventory(const rapidjson::Value& obj, Character& cha
     }
     character._equipmentSlots[type] = equipment;
   }
+  character.updateLook();
 }
 
 rapidjson::Value GameState::serializePlayerSkills() const {
@@ -697,6 +693,11 @@ void GameState::deserializePlayerParty(const rapidjson::Value& obj) const {
         continue;
       }
       deserializeInventory(inventoryObj, *member);
+      // Older saves are from before there was any default equipment. In the newer ones, a slot is
+      // empty because something was taken off.
+      if (!inventoryObj.HasMember("hasDefaultEquipment")) {
+        member->wearDefaultEquipment();
+      }
     }
   }
 

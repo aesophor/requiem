@@ -21,6 +21,7 @@
 #include "DynamicActor.h"
 #include "Importable.h"
 #include "Interactable.h"
+#include "character/Paperdoll.h"
 #include "character/Party.h"
 #include "gameplay/StatBonus.h"
 #include "item/Item.h"
@@ -81,7 +82,7 @@ class Character : public DynamicActor, public Importable {
   };
 
   using Inventory = std::array<SetVector<Item*>, Item::Type::SIZE>;
-  using EquipmentSlots = std::array<Equipment*, Equipment::Type::SIZE>;
+  using EquipmentSlots = Paperdoll::EquipmentSlots;
   using SkillBook = std::array<SetVector<Skill*>, Skill::Type::SIZE>;
 
   struct Profile final {
@@ -136,6 +137,8 @@ class Character : public DynamicActor, public Importable {
 
     std::vector<std::string> defaultSkills;
     std::vector<std::pair<std::string, int>> defaultInventory;
+    // Worn from the beginning, and not a part of the inventory.
+    std::vector<std::string> defaultEquipment;
   };
 
   // The bonus of the last meal eaten, which lasts until this character sleeps.
@@ -310,6 +313,8 @@ class Character : public DynamicActor, public Importable {
 
   inline const Inventory& getInventory() const { return _inventory; }
   inline const EquipmentSlots& getEquipmentSlots() const { return _equipmentSlots; }
+  // nullptr if this character looks the same as in its own spritesheet.
+  inline const Paperdoll::Look* getLook() const { return _look.get(); }
   int getItemAmount(const std::string& itemJsonFilePath) const;
 
   inline GameMap::Portal* getPortal() const { return _portal; }
@@ -431,6 +436,13 @@ class Character : public DynamicActor, public Importable {
   // Melee damage after this character's armor took its share.
   int absorbDamage(int damage) const;
 
+  // Make the body show the current equipment. Has to be called after every change of _equipmentSlots.
+  // Only the texture of the batch node is replaced, so whatever animation is running just goes on.
+  void updateLook();
+
+  // Fill the empty slots with what this character wears by default.
+  void wearDefaultEquipment();
+
   void createBodyAnimation(const Character::State state,
                            ax::Animation* fallbackAnimation);
 
@@ -544,6 +556,7 @@ class Character : public DynamicActor, public Importable {
   // For each instance of Item, only one copy of Item* is stored.
   Character::Inventory _inventory{};
   Character::EquipmentSlots _equipmentSlots{};
+  std::shared_ptr<const Paperdoll::Look> _look;
   std::optional<Meal> _meal;
 
   // For each item, at most one copy of Item* is kept in memory.
@@ -575,6 +588,9 @@ class Character : public DynamicActor, public Importable {
   std::shared_ptr<Party> _party;
 
  private:
+  // @return false if nothing was worn there
+  bool moveEquipmentToInventory(Equipment::Type equipmentType);
+
   static constexpr float kDodgeLinearDamping{4.0f};
   static constexpr float kDodgeRushPowerX{5.0f};
 };

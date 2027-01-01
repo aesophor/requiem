@@ -18,6 +18,8 @@ constexpr char kStartQuest[] = "startquest";
 constexpr char kSetStage[] = "setstage";
 constexpr char kAddItem[] = "additem";
 constexpr char kRemoveItem[] = "removeitem";
+constexpr char kEquip[] = "equip";
+constexpr char kUnequip[] = "unequip";
 constexpr char kAddGold[] = "addgold";
 constexpr char kRemoveGold[] = "removegold";
 constexpr char kAddSkill[] = "addskill";
@@ -81,6 +83,8 @@ class CommandHandler final {
   void setStage(const std::vector<std::string>& args);
   void addItem(const std::vector<std::string>& args);
   void removeItem(const std::vector<std::string>& args);
+  void equip(const std::vector<std::string>& args);
+  void unequip(const std::vector<std::string>& args);
   void addGold(const std::vector<std::string>& args);
   void removeGold(const std::vector<std::string>& args);
   void addSkill(const std::vector<std::string>& args);

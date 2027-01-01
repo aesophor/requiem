@@ -59,6 +59,25 @@ bool extractExec(const rapidjson::Document& json, const char* key, vector<string
   return true;
 }
 
+// @param target: "player", or the json file of a party member or of an npc on the current map
+Character* findCharacter(const string& target) {
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  auto player = gmMgr->getPlayer();
+  if (!player || target == "player") {
+    return player;
+  }
+  if (auto member = player->getParty()->getMember(target)) {
+    return member;
+  }
+  for (const auto& actor : gmMgr->getGameMap()->getDynamicActors()) {
+    auto npc = dynamic_cast<Npc*>(actor.get());
+    if (npc && npc->getCharacterProfile().jsonFilePath == target) {
+      return npc;
+    }
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 bool CommandHandler::handle(const string& cmd, bool showNotification) {
@@ -83,6 +102,8 @@ bool CommandHandler::handle(const string& cmd, bool showNotification) {
     {cmd::kSetStage,           &CommandHandler::setStage           },
     {cmd::kAddItem,            &CommandHandler::addItem            },
     {cmd::kRemoveItem,         &CommandHandler::removeItem         },
+    {cmd::kEquip,              &CommandHandler::equip              },
+    {cmd::kUnequip,            &CommandHandler::unequip            },
     {cmd::kAddGold,            &CommandHandler::addGold            },
     {cmd::kRemoveGold,         &CommandHandler::removeGold         },
     {cmd::kAddSkill,           &CommandHandler::addSkill           },
@@ -386,6 +407,68 @@ void CommandHandler::removeItem(const vector<string>& args) {
     return;
   }
   setSuccess();
+}
+
+void CommandHandler::equip(const vector<string>& args) {
+  if (args.size() < 3) {
+    setError(string_util::format("Usage: %s <player|characterJsonFilePath> <itemJsonFilePath>", args[0].c_str()));
+    return;
+  }
+
+  Character* character = findCharacter(args[1]);
+  if (!character) {
+    setError(string_util::format("No such character here: [%s]", args[1].c_str()));
+    return;
+  }
+
+  shared_ptr<Item> item = Item::create(args[2]);
+  if (!dynamic_cast<Equipment*>(item.get())) {
+    setError(string_util::format("No such equipment: [%s]", args[2].c_str()));
+    return;
+  }
+
+  for (const auto wornEquipment : character->getEquipmentSlots()) {
+    if (wornEquipment && wornEquipment->getItemProfile().jsonFilePath == args[2]) {
+      setSuccess();
+      return;
+    }
+  }
+
+  // Those who don't have it get one.
+  if (character->getItemAmount(args[2]) == 0) {
+    character->addItem(item, 1);
+  }
+  for (const auto ownedItem : character->getInventory()[Item::Type::EQUIPMENT]) {
+    if (ownedItem->getItemProfile().jsonFilePath == args[2]) {
+      character->equip(static_cast<Equipment*>(ownedItem));
+      setSuccess();
+      return;
+    }
+  }
+  setError(string_util::format("[%s] doesn't have [%s]", args[1].c_str(), args[2].c_str()));
+}
+
+void CommandHandler::unequip(const vector<string>& args) {
+  if (args.size() < 3) {
+    setError(string_util::format("Usage: %s <player|characterJsonFilePath> <itemJsonFilePath|WEAPON|HEADGEAR|...>", args[0].c_str()));
+    return;
+  }
+
+  Character* character = findCharacter(args[1]);
+  if (!character) {
+    setError(string_util::format("No such character here: [%s]", args[1].c_str()));
+    return;
+  }
+
+  for (int type = 0; type < Equipment::Type::SIZE; type++) {
+    const Equipment* equipment = character->getEquipmentSlots()[type];
+    if (equipment && (equipment->getItemProfile().jsonFilePath == args[2] || Equipment::kEquipmentTypeStr[type] == args[2])) {
+      character->unequip(static_cast<Equipment::Type>(type));
+      setSuccess();
+      return;
+    }
+  }
+  setError(string_util::format("[%s] doesn't wear [%s]", args[1].c_str(), args[2].c_str()));
 }
 
 void CommandHandler::addGold(const vector<string>& args) {

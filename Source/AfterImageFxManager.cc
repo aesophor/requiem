@@ -18,6 +18,7 @@ void createAfterImage(const Sprite* sprite,
                       const Color3B& color,
                       const float durationInSec) {
   Sprite* afterImage = Sprite::createWithSpriteFrame(sprite->getSpriteFrame());
+  afterImage->setTexture(sprite->getBatchNode()->getTexture());  // see Character::updateLook()
   afterImage->setPosition(sprite->getPosition());
   afterImage->setScale(sprite->getScale());
   afterImage->setRotation(sprite->getRotation());

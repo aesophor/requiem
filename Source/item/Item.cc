@@ -49,6 +49,10 @@ unique_ptr<Item> Item::create(const fs::path& jsonFilePath) {
   if (jsonFilePath.native().find("furniture") != jsonFilePath.native().npos) {
     return std::make_unique<Furniture>(jsonFilePath);
   } else if (jsonFilePath.native().find("equipment") != jsonFilePath.native().npos) {
+    if (!json.HasMember("equipmentType") || !json["equipmentType"].IsInt()) {
+      VGLOG(LOG_ERR, "Not an equipment: [%s].", jsonFilePath.c_str());
+      return nullptr;
+    }
     return std::make_unique<Equipment>(jsonFilePath);
   } else if (jsonFilePath.native().find("consumable") != jsonFilePath.native().npos) {
     return std::make_unique<Consumable>(jsonFilePath);
