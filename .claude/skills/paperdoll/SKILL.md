@@ -11,7 +11,7 @@ and recipes. Everything but the tool is in the private `Resources` submodule.
 
 ```
 Texture/character/<c>/spritesheet.png, .plist    the original art. Never changed by this.
-Texture/character/<c>/paperdoll/                 OUTPUT: base.png, <slot>.png, weapon_back.png
+Texture/character/<c>/paperdoll/                 OUTPUT: base.png, <slot>.png, <slot>_back.png
 Texture/character/<c>/paperdoll/src/             config.json, overrides/, anchors/ (by hand), masks/ (output)
 Texture/item/equipment/<item>/paperdoll.json     the recipe (by hand)
 Texture/item/equipment/<item>/paperdoll/<c>.png  OUTPUT, and <c>_back.png for the part behind the body
@@ -48,6 +48,17 @@ every key.
 - `map`: palette letters of the character (`config.json`), or a `"#rrggbb"` of the sheet, to the new colour.
 - `fill` is the black inside of the piece, `shade` / `light` (optional) its lower-back / upper-front rim.
 - The outline stays black unless there is an `outline`.
+- `"specks": {"colors": "gy", "below": 4, "loose": 16, "to": "#6a0a2a"}` calms stray bright pixels: spots of these
+  palette letters with fewer than `below` pixels, and cut-off bits of the region with fewer than `loose` pixels.
+- Armor can have `torso` instead of all that. It gives the coat new, calm shading in every pose, where a recolour of the
+  painted folds and laces is too noisy:
+
+```json
+{"slot": "armor", "torso": {"tones": ["#57505f", "#6b6375", "#4a4353", "#3b3643"],
+ "belt": ["#7d4a1c", "#5a2c10"], "shoulders": ["#ffcc61", "#bc6c17"]}}
+```
+
+  `tones`: lit side, highlight, middle, far side. `belt` (+ `beltHeight`, `beltAt`) and `shoulders` are optional.
 
 **Weapons** are drawn from the hand to the tip in every frame, lengths in pixels:
 
@@ -89,10 +100,20 @@ Extras for one character go in `"characters": {"<c>": {...}}`, for one frame in 
        "head": {"top": [64, 37], "face": 1, "tilt": 20, "view": "away"}}}
 ```
 
-   - weapon: `over` = regions in front of it, or `"all"` = behind the whole body and behind hats; `from` = pixels from
+   - weapon: `over` = regions in front of it (the weapon is then in front of hats and hair), or `"all"` = behind the
+     whole body and behind hats; `from` = pixels from
      the hand that are out of sight; `edge: -1` turns an axe; `null` = no weapon (motion blur frames).
    - head: `tilt` in degrees, positive nods forward, `-90` lies on the back; `view` front / away / back; `over` =
      regions in front of the hat (default the gauntlets); `hidden`.
+   - a frame that is a glowing, faded or outlined copy of another frame needs no masks of its own:
+
+```json
+{"9": {"glow": {"shape": 0, "rings": ["#ffffff", "#ed000072"], "weapon": [73, 45, 95, 62], "fade": 0.7255}}}
+```
+
+     `shape` = the frame that it copies (masks, hat and weapon come from there), `rings` = colours of the 1 px glow from
+     the inside out, `weapon` = the rect where the glow belongs to the weapon (the headgear carries the rest), `fade` =
+     how white it is (1 = silhouette), `"hollow": true` = only the rings. The glow then goes around what is worn.
 5. `build <c>`, `verify <c>`, and `sheet --all-items` over all animations.
 
 A sheet with trimmed frames works, but pixels outside of the trimmed frame are lost (`build` tells how many): long

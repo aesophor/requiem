@@ -23,6 +23,7 @@ Files of a character, in Texture/character/<c>/paperdoll/src/ (<anim> is without
   overrides/<anim>.json    {"<n>": [op, ...]}, applied in order after the heuristics, so segment never loses them;
                            "*" holds ops for all frames of the animation, applied first
   anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}}}, replaces the detected values key by key
+                           "glow" in it makes the frame a glowing copy of another one, see Glow
   masks/<anim>/<n>.png     output of segment and input of build (indexed, index = position in LABELS)
 
 An op is {"to": label, <area>, <filters>} or {"copy": "<anim>/<n>", "dx": 0, "dy": 0}.
@@ -62,6 +63,10 @@ N8 = N4 + ((1, 1), (1, -1), (-1, 1), (-1, -1))
 
 def rgb(s):
     return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def rgba(s):
+    return rgb(s) + (int(s[7:9], 16) if len(s) == 9 else 255,)
 
 
 def load_json(path, default=None):
@@ -479,11 +484,76 @@ def find_anchors(fr, lab):
 def anchors(fr, lab):
     out = find_anchors(fr, lab)
     for k, v in fr.char.overrides(fr.key, 'anchors').items():
+        if k == 'glow':
+            continue
         if v is None:
             out.pop(k, None)
         else:
             out[k] = {**out.get(k, {}), **v}
     return out
+
+
+# ---------------------------------------------------------------- glowing frames
+
+class Glow:
+    """A frame that shows another frame (the shape) with a glow around it, faded to white, as a white silhouette or as
+    an empty outline. Its gear is drawn as in the shape, in the same tone, and the glow goes around what is really worn.
+    In the anchors of the frame: "glow": {"shape": number of a frame of the same animation (gives the masks and anchors),
+      "rings": ["#rrggbbaa", ...]     colours of the 1 px rings around the shape, from the inside to the outside
+      "weapon": [x0, y0, x1, y1]      the part of the glow that changes with the weapon; the headgear has the rest
+      "fade": 0..1                    how far the colours go to white; 1 = a silhouette
+      "hollow": true                  only the rings are painted}
+    Layers can only add pixels. So the painted glow is not in base.png but in the default weapon and headgear (back
+    layers), and every weapon and headgear item brings its own."""
+
+    def __init__(self, fr, conf, lab, ulab):
+        self.px, self.lab, self.ulab, self.shape = fr.px, lab, ulab, conf['shape']
+        self.colors = [rgba(c) for c in conf['rings']]
+        self.zone, self.fade, self.hollow = conf['weapon'], conf.get('fade', 0), conf.get('hollow', False)
+        self.plain = self.hollow or self.fade >= 1
+        self.painted = self.rings(set(lab))
+
+    def rings(self, shape):
+        out, done = {}, set(shape)
+        for c in self.colors:
+            ring = {(x + dx, y + dy) for x, y in done for dx, dy in N4} - done
+            out.update(dict.fromkeys(ring, c))
+            done |= ring
+        return out
+
+    def mine(self, slot, q):
+        x0, y0, x1, y1 = self.zone
+        return (slot == 'weapon') == (x0 <= q[0] <= x1 and y0 <= q[1] <= y1)
+
+    def tone(self, pts):
+        if self.hollow:
+            return {}
+        return {q: tuple(int(v + (255 - v) * self.fade) for v in c[:3]) + (c[3],) for q, c in pts.items()}
+
+    def original(self, pts):
+        """Body and default clothes: as painted, and in the same tone where the baked weapon was in front."""
+        out = self.tone(pts)
+        out.update((q, self.px[q]) for q in pts if q in self.px and self.lab.get(q) != WEAPON)
+        return out
+
+    def default(self, slot):
+        return {q: c for q, c in self.px.items() if q not in self.lab and self.mine(slot, q)}
+
+    def around(self, slot, pts):
+        """The glow that comes with an item whose visible pixels are pts."""
+        solid = (set(self.ulab) if slot == 'weapon' else set(self.lab)) | set(pts)
+        new, out = self.rings(solid), {}
+        for q in (set(new) | set(self.px) | set(self.lab)) - solid:
+            if self.mine(slot, q):
+                same = q not in self.lab and new.get(q) == self.painted.get(q)
+                c = self.px.get(q) if same else new.get(q)
+            else:
+                # The other piece has the painted glow here.
+                free = q not in self.px or q in self.lab and not self.hollow
+                c = new.get(q) if free and q not in self.painted else None
+            if c:
+                out[q] = c
+        return out
 
 
 # ---------------------------------------------------------------- taking pieces off
@@ -565,18 +635,73 @@ def color_map(char, recipe):
     return out
 
 
-def recolor(fr, px, lab, label, recipe):
+def quantile(values, part):
+    values = sorted(values)
+    return values[min(len(values) - 1, int(len(values) * part))]
+
+
+def repaint_torso(px, pts, edge, conf, head):
+    """Plain new shading for a coat instead of the painted folds and laces, which are too busy for plate or leather.
+    The torso runs from the head to the middle of the coat; its stripes follow this line in every pose. conf:
+      "tones": [lit side, highlight, middle, far side]
+      "belt": [colour, its far side]         (optional) "beltHeight": 2 px, "beltAt": 0.62 = its place in the coat
+      "shoulders": [upper, lower colour]     (optional) a cap on both shoulders, "shoulderFrom": 3 px from the middle
+    pts: the pixels of the coat, edge: those of them that are the black outline."""
+    inner = [q for q in pts if q not in edge]
+    if len(inner) < 8:
+        return dict.fromkeys(inner, rgb(conf['tones'][2]))
+    mx, my = quantile([x for x, _ in inner], 0.5), quantile([y for _, y in inner], 0.5)
+    hx, hy = head['top'] if head else (mx, my - 20)
+    d = math.hypot(mx - hx, my - hy) or 1
+    ux, uy, face = (mx - hx) / d, (my - hy) / d, head.get('face', 1) if head else 1
+    along = {(x, y): (x - mx) * ux + (y - my) * uy for x, y in inner}
+    side = {(x, y): ((x - mx) * uy - (y - my) * ux) * face for x, y in inner}
+    trunk = [along[q] for q in inner if abs(side[q]) <= 5] or list(along.values())
+    belt, neck = quantile(trunk, conf.get('beltAt', 0.62)), quantile(along.values(), 0.06)
+    tones = [rgb(c) for c in conf['tones']]
+    out = {}
+    for q in inner:
+        t, s = along[q], side[q]
+        out[q] = tones[0 if s < -2 else 1 if s < -0.7 else 2 if s < 2.5 else 3]
+        # (Not on a raised sleeve next to the head.)
+        if 'belt' in conf and t + d >= 12 and belt <= t < belt + conf.get('beltHeight', 2) and abs(s) <= 7:
+            out[q] = rgb(conf['belt'][s >= 2.5])
+        if 'shoulders' in conf and abs(s) >= conf.get('shoulderFrom', 3) and neck <= t < neck + 4:
+            out[q] = rgb(conf['shoulders'][t >= neck + 2])
+    return out
+
+
+def recolor(fr, px, lab, label, recipe, head=None):
     """Ramp recolour. recipe:
       "map": {"<letters of the palette>" or "#rrggbb": "#rrggbb", ...}   direct replacements
       "fill": "#rrggbb"      the black inside of the piece; its outline stays black
       "shade": "#rrggbb"     (optional) black inside that touches the outline on the lower/back side
       "light": "#rrggbb"     (optional) black inside that touches the outline on the upper/front side
       "outline": "#rrggbb"   (optional) colour of the outline, default: as painted
+      "specks": {"colors": "gy", "below": 4, "to": "#rrggbb"}   (optional) small loose spots of these
+                             palette letters, fewer pixels than that, get another colour; "loose": 16 in it does the
+                             same for every colour of a piece of the region that is cut off and smaller than that
+      "torso": {...}         (optional, armor) new shading, see repaint_torso. "outline" still counts, the rest does not
     A dark pixel is outline when it touches the background or another region."""
     mapping = color_map(fr.char, recipe)
     dark = {q for q, l in lab.items() if l == label and luminance(px[q]) < 20}
     edge = {(x, y) for (x, y) in dark if any(lab.get((x + dx, y + dy)) != label for dx, dy in N4)}
-    out = {}
+    out, specks = {}, set()
+    if 'specks' in recipe:
+        k = recipe['specks']
+        bright = [q for q, l in lab.items() if l == label and fr.char.letter.get(px[q][:3]) in set(k['colors'])]
+        specks = {q for comp in components(bright) if len(comp) < k['below'] for q in comp}
+        specks |= {q for comp in components([q for q, l in lab.items() if l == label], N4)
+                   if len(comp) < k.get('loose', 0) for q in comp}
+    if 'torso' in recipe:
+        pts = [q for q, l in lab.items() if l == label]
+        # One black line to the next piece is enough: none here where that piece is black at the border itself.
+        edge = {(x, y) for (x, y) in edge if any(
+            lab.get(n) != label and (n not in px or luminance(px[n]) >= 20)
+            for n in ((x + dx, y + dy) for dx, dy in N4))}
+        out = {q: rgb(recipe['outline']) if 'outline' in recipe else px[q][:3] for q in edge}
+        out.update(repaint_torso(px, pts, edge, recipe['torso'], head))
+        return {q: c + (px[q][3],) for q, c in out.items()}
     for q, l in lab.items():
         if l != label:
             continue
@@ -592,7 +717,7 @@ def recolor(fr, px, lab, label, recipe):
             else:
                 new = rgb(recipe['fill']) if 'fill' in recipe else c[:3]
         else:
-            new = mapping.get(c[:3], c[:3])
+            new = rgb(recipe['specks']['to']) if q in specks else mapping.get(c[:3], c[:3])
         out[q] = new + (c[3],)
     return out
 
@@ -801,6 +926,18 @@ def check_recipe(path, r):
     for k in ('map', 'fill', 'shade', 'light', 'outline', 'bands', 'gripColors', 'colors'):
         if k in r:
             colours(r[k], k)
+    for k in ('tones', 'belt', 'shoulders'):
+        if k in r.get('torso', {}):
+            colours(r['torso'][k], f'torso.{k}')
+            if len(r['torso'][k]) != (4 if k == 'tones' else 2):
+                bad(f'torso.{k} needs {4 if k == "tones" else 2} colours')
+    if 'specks' in r:
+        for k in ('colors', 'below', 'to'):
+            if k not in r['specks']:
+                bad(f'specks: "{k}" is missing')
+        colours(r['specks']['to'], 'specks.to')
+    if 'torso' in r and ('tones' not in r['torso'] or r['slot'] != 'armor'):
+        bad('"torso" is only for armor and needs "tones"')
     if r['slot'] == 'headgear':
         if 'colors' not in r:
             bad('"colors" is missing')
@@ -855,10 +992,14 @@ def item_layers(char, recipe, work, lost=None):
     slot, full = recipe['slot'], char.config.get('weaponLength', 32)
     for key, (fr, lab, anch, px, ulab) in work.items():
         pts, under = {}, {}
-        own = recipe.get('anchors', {}).get(f'{key[0]}/{key[1]}', {})
+        glow = anch.get('glow')
+        own = recipe.get('anchors', {})
+        own = own.get(f'{key[0]}/{key[1]}') or (own.get(f'{key[0]}/{glow.shape}') if glow else None) or {}
         if slot == 'weapon':
             w = anch.get('weapon')
             if not w:
+                if glow:
+                    put(char, bp, key, glow.around(slot, {}))
                 continue
             w = {**w, **own}
             baked = {q: fr.px[q] for q in lab if lab[q] == WEAPON}
@@ -881,12 +1022,17 @@ def item_layers(char, recipe, work, lost=None):
         elif slot == 'headgear':
             h = {**anch.get('head', {}), **own}
             if not h or h.get('hidden'):
+                if glow:
+                    put(char, bp, key, glow.around(slot, {}))
                 continue
             # Hands in front of the face stay in front of the hat.
             hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
             pts = {q: c for q, c in draw_headgear(h, recipe).items() if ulab.get(q) not in hide}
         else:
-            pts = recolor(fr, px, ulab, LABELS.index(slot), recipe)
+            pts = {} if glow and glow.plain else recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'))
+        if glow:
+            rim = glow.around(slot, {**pts, **under}) if slot in ('weapon', 'headgear') else {}
+            pts, under = glow.tone(pts), {**rim, **glow.tone(under)}
         n = put(char, fp, key, pts) + put(char, bp, key, under)
         if n and lost is not None:
             lost[key] += n
@@ -896,21 +1042,54 @@ def item_layers(char, recipe, work, lost=None):
 # ---------------------------------------------------------------- build, verify, review
 
 def prepare(char, frames=None):
-    work = {}
-    for key in frames or char.frames:
+    """{frame: (its pixels, labels, anchors, pixels and labels without the weapon)}. All of these are those of the shape
+    for a glowing frame, and anchors["glow"] is a Glow."""
+    def look(key):
         fr = Frame(char, key)
         if not os.path.exists(char.mask_path(key)):
             sys.exit(f'{char.mask_path(key)} is missing: run segment first')
         lab = load_mask(fr)
         anch = anchors(fr, lab)
-        work[key] = (fr, lab, anch) + unarmed(fr, lab, anch)
+        return (fr, lab, anch) + unarmed(fr, lab, anch)
+
+    work, shapes = {}, {}
+    for key in frames or char.frames:
+        own = char.overrides(key, 'anchors')
+        if 'glow' not in own:
+            work[key] = look(key)
+            continue
+        shape = (key[0], own['glow']['shape'])
+        if shape not in char.cuts or 'glow' in char.overrides(shape, 'anchors'):
+            sys.exit(f'{key[0]}/{key[1]}: the shape of the glow must be a frame without a glow')
+        if shape not in shapes:
+            shapes[shape] = look(shape)
+        fr, lab, anch, px, ulab = shapes[shape]
+        anch = {**anch, 'glow': Glow(Frame(char, key), own['glow'], lab, ulab)}
+        for k in ('weapon', 'head'):
+            if k in own:
+                anch[k] = own[k] and {**anch.get(k, {}), **own[k]}
+        work[key] = (fr, lab, anch, px, ulab)
     return work
 
 
 def char_layers(char, work):
-    sheets = {n: Image.new('RGBA', char.sheet.size) for n in ['base', 'weapon_back'] + FRONT_ORDER}
+    sheets = {n: Image.new('RGBA', char.sheet.size) for n in ['base', 'weapon_back', 'headgear_back'] + FRONT_ORDER}
     px_of = {n: s.load() for n, s in sheets.items()}
     for key, (fr, lab, anch, px, ulab) in work.items():
+        glow = anch.get('glow')
+        if glow:
+            painted = glow.original(px)
+            clothes = {q: c for q, c in painted.items() if ulab[q] not in (BODY, FX) and not glow.plain}
+            put(char, px_of['base'], key, {**painted, **glow.tone({q: c for q, c in naked(fr, px, ulab).items() if q in clothes})})
+            for l, name in enumerate(LABELS):
+                if name in px_of:
+                    put(char, px_of[name], key, {q: c for q, c in clothes.items() if ulab[q] == l})
+            for q in lab:
+                if lab[q] == WEAPON and q in glow.px:
+                    put(char, px_of['weapon' if q in ulab else 'weapon_back'], key, {q: glow.px[q]})
+            put(char, px_of['weapon_back'], key, glow.default('weapon'))
+            put(char, px_of['headgear_back'], key, glow.default('headgear'))
+            continue
         put(char, px_of['base'], key, naked(fr, px, ulab))
         for l, name in enumerate(LABELS):
             if name in px_of:
@@ -1019,7 +1198,7 @@ def verify(char):
             if (old.tobytes() if old else None) != (new.tobytes() if new.getbbox() else None):
                 error(f'{item}: {char.name}{suffix}.png is out of date: run build --items {item}')
         # Colours of the slot that the recipe forgot: they stay as the character's own piece has them.
-        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots'):
+        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots') and 'torso' not in recipe:
             known, holes, where = color_map(char, recipe), Counter(), {}
             for key, (fr, lab, anch, px, ulab) in work.items():
                 for q, l in ulab.items():
@@ -1063,15 +1242,14 @@ def contact(char, frames, sheets, zoom, out, width=1900, titles=('',)):
 
 
 def review(char, items, frames, zoom, out, pairs, work=None):
-    pieces = default_pieces(char)
-    base = load_layer(os.path.join(char.out, 'base.png'))
-    if base is None:
-        sys.exit(f'{char.out}/base.png is missing: run build')
+    """Everything is drawn from the sources, the layers on the disk may be old."""
+    work = work or prepare(char, frames)
+    own = char_layers(char, work)
+    pieces = {s: (own[s], own.get(s + '_back')) for s in FRONT_ORDER}
     for item in items:
         recipe = load_recipe(item, char)
-        work = work or prepare(char, frames)
         pieces[recipe['slot']] = item_layers(char, recipe, work)
-    looks = composite(char.sheet.size, base, pieces)
+    looks = composite(char.sheet.size, own['base'], pieces)
     contact(char, frames, [char.sheet, looks] if pairs else [looks], zoom, out, titles=('+'.join(os.path.basename(n) for n in items),))
 
 
@@ -1206,9 +1384,9 @@ def main():
     elif a.command == 'segment':
         segment(char, frames)
     elif a.command == 'anchors':
-        for key in frames:
-            fr = Frame(char, key)
-            print(f'{key[0]}/{key[1]}', json.dumps(anchors(fr, load_mask(fr))))
+        for key, (_, _, anch, _, _) in prepare(char, frames).items():
+            anch = {k: {'shape': v.shape} if k == 'glow' else v for k, v in anch.items()}
+            print(f'{key[0]}/{key[1]}', json.dumps(anch))
     elif a.command == 'build':
         build(char, items)
     elif a.command == 'verify':
