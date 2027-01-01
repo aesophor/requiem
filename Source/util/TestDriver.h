@@ -24,8 +24,9 @@ class TestDriver final {
   static TestDriver& the();
 
   // Call these right before and right after the window is created. If the test driver is
-  // requested, the window opens on the built-in screen of a MacBook, behind all other
-  // windows, and the app is never activated, so that play-tests don't disturb anyone.
+  // requested, the window is never shown and the app is never activated, so that play-tests
+  // don't disturb anyone. With REQUIEM_TEST_SHOW=1 it's shown on the built-in screen of a
+  // MacBook, behind all other windows.
   static void prepareWindow(const ax::Size& size);
   static void showWindow();
 

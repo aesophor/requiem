@@ -6,6 +6,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -52,6 +53,7 @@ namespace {
 using KeyCode = EventKeyboard::KeyCode;
 
 constexpr char kTestDirEnvVar[] = "REQUIEM_TEST_DIR";
+constexpr char kTestShowEnvVar[] = "REQUIEM_TEST_SHOW";
 constexpr char kCmdFile[] = "cmd.txt";
 constexpr char kDoneFile[] = "done.txt";
 constexpr float kTapDuration = .1f;
@@ -701,6 +703,11 @@ void TestDriver::prepareWindow([[maybe_unused]] const ax::Size& size) {
     return;
   }
 
+  // Or else macOS would show its crash dialog. SIGSEGV is handled in main().
+  for (const int sig : {SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTRAP}) {
+    signal(sig, [](int sig) { _Exit(128 + sig); });
+  }
+
   // GLFW launches the app in glfwInit(), and makes it a regular one if it has a menu bar.
   // Initialize it here first, axmol's own call to glfwInit() will have no effect.
   sendMsg<bool>(getSharedApp(), "setActivationPolicy:", kActivationPolicyAccessory);
@@ -717,7 +724,7 @@ void TestDriver::prepareWindow([[maybe_unused]] const ax::Size& size) {
     glfwWindowHint(GLFW_POSITION_Y, pos->second);
   }
 
-  // Stay hidden until showWindow(). macOS moves windows with a title bar to the main screen.
+  // Stay hidden, see showWindow(). macOS moves windows with a title bar to the main screen.
   GLContextAttrs attrs = GLView::getGLContextAttrs();
   attrs.visible = false;
   attrs.decorated = false;
@@ -728,6 +735,14 @@ void TestDriver::prepareWindow([[maybe_unused]] const ax::Size& size) {
 void TestDriver::showWindow() {
 #if (AX_TARGET_PLATFORM == AX_PLATFORM_MAC)
   if (!isRequested()) {
+    return;
+  }
+
+  // By default the window is never put on any screen. The game still draws into it, so
+  // everything works as usual, screenshots included.
+  const char* show = getenv(kTestShowEnvVar);
+  if (!show || string_view{show} != "1") {
+    VGLOG(LOG_INFO, "Test window: %s", describeWindow().c_str());
     return;
   }
 

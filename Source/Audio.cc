@@ -17,12 +17,13 @@ namespace {
 AUDIO_ID bgmAudioId{};
 float bgmVolume{1.0f};
 
-// Play-tests run silently: tools/playtest.sh sets this next to REQUIEM_TEST_DIR.
+// Play-tests always run silently, see util/TestDriver.h. Only this process is muted,
+// never the system's audio.
 // The music still "plays" at volume 0, so that switching the bgm can be tested.
-constexpr char kTestMuteEnvVar[] = "REQUIEM_TEST_MUTE";
+constexpr char kTestDirEnvVar[] = "REQUIEM_TEST_DIR";
 
 bool isMuted() {
-  static const bool muted = std::getenv(kTestMuteEnvVar) != nullptr;
+  static const bool muted = std::getenv(kTestDirEnvVar) != nullptr;
   return muted;
 }
 

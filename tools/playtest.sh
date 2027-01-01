@@ -1,8 +1,12 @@
 #!/bin/bash
 # Play-tests the game without a keyboard, see Source/util/TestDriver.h.
+# It never shows a window, takes the focus or makes a sound. The Mac's own audio isn't touched.
 #
+#   tools/playtest.sh build
+#       Build the current source and Resources into build-test/. It never touches build/,
+#       which has the player's own copy and saves. The first time takes several minutes.
 #   tools/playtest.sh start <workdir> [none|<save file>]
-#       Copy the latest build to <workdir>/requiem.app, launch the copy and print its PID.
+#       Copy the test build to <workdir>/requiem.app, launch the copy and print its PID.
 #       The game saves to quicksave.vgs inside of the launched app, so neither the build
 #       nor the player's own saves are ever written to. What the copy starts with:
 #         (default)    the quicksave.vgs of the last run in <workdir>, or else that of the build
@@ -15,13 +19,28 @@
 #       Quit the game (and kill the PID started above if it doesn't).
 set -u
 
-# Set PLAYTEST_APP to launch a copy of another app bundle than the latest build.
-BUILT_APP="${PLAYTEST_APP:-$(cd "$(dirname "$0")/.." && pwd)/build/bin/requiem/Debug/requiem.app}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+TEST_BUILD="$REPO/build-test"
+# Set PLAYTEST_APP to launch a copy of another app bundle than the test build.
+BUILT_APP="${PLAYTEST_APP:-$TEST_BUILD/bin/requiem/Debug/requiem.app}"
 SAVE="Contents/Resources/quicksave.vgs"
 
 die() {
   echo "playtest: $*" >&2
   exit 1
+}
+
+build() {
+  local cmake log="$TEST_BUILD/build.log"
+  cmake="$(command -v cmake || echo /opt/homebrew/bin/cmake)"
+  mkdir -p "$TEST_BUILD"
+  # Generate the project every time, or else new resource files would be missing.
+  "$cmake" -G Xcode -S "$REPO" -B "$TEST_BUILD" > "$log" 2>&1 &&
+    xcodebuild -project "$TEST_BUILD/requiem.xcodeproj" -scheme requiem build >> "$log" 2>&1 || {
+      grep -E "error:|Error" "$log" | head -n 20 >&2
+      die "the build has failed, see $log"
+    }
+  echo "$TEST_BUILD/bin/requiem/Debug/requiem.app"
 }
 
 is_running() {
@@ -41,7 +60,10 @@ report_exit() {
 
 start() {
   is_running && die "already running in $DIR, PID $(cat "$DIR/pid")"
-  [ -d "$BUILT_APP" ] || die "no such build: $BUILT_APP"
+  [ -d "$BUILT_APP" ] || die "no such build: $BUILT_APP (run: tools/playtest.sh build)"
+  # Older builds open a window.
+  grep -rqF REQUIEM_TEST_SHOW "$BUILT_APP/Contents/MacOS" ||
+    die "this build is too old to run without a window (run: tools/playtest.sh build)"
 
   # Keep the save of the last run, but nothing else.
   if [ -d "$DIR/requiem.app" ]; then
@@ -63,7 +85,7 @@ start() {
 
   mkdir -p "$DIR/cwd"
   cd "$DIR/cwd" || exit 1
-  REQUIEM_TEST_DIR="$DIR" REQUIEM_TEST_MUTE=1 nohup "$DIR/requiem.app/Contents/MacOS/requiem" > "$DIR/game.log" 2>&1 < /dev/null &
+  REQUIEM_TEST_DIR="$DIR" nohup "$DIR/requiem.app/Contents/MacOS/requiem" > "$DIR/game.log" 2>&1 < /dev/null &
   echo $! > "$DIR/pid"
 
   send 30 <<< "wait 0.5" > /dev/null || die "the game doesn't respond"
@@ -99,7 +121,8 @@ stop() {
   echo "playtest: it didn't quit, so it was killed"
 }
 
-[ $# -ge 2 ] || die "usage: start|send|stop <workdir>, see the top of $0"
+[ "${1:-}" = build ] && { build; exit; }
+[ $# -ge 2 ] || die "usage: build, or start|send|stop <workdir>, see the top of $0"
 mkdir -p "$2" || exit 1
 DIR="$(cd "$2" && pwd -P)"
 case "$1" in
