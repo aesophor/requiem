@@ -46,6 +46,7 @@ constexpr auto kEnemyFeetMaskBits = kGround | kPlatform | kWall | kItem | kInter
 constexpr auto kEnemyWeaponMaskBits = kPlayer | kNpc;
 
 constexpr float kFadeDuration = 1.0f;
+constexpr float kTurnToPlayerMinDist = .02f;
 
 }  // namespace
 
@@ -466,11 +467,27 @@ void Npc::onDialogueBegin() {
 
   showHintUI();
 
+  // Look at the player.
+  _wasFacingRightBeforeDialogue.reset();
+  if (_npcProfile.canTurnAround && _body && player->getBody()) {
+    const float dx = player->getBody()->GetPosition().x - _body->GetPosition().x;
+    if (std::abs(dx) > kTurnToPlayerMinDist) {
+      _wasFacingRightBeforeDialogue = isFacingRight();
+      setFacingRight(dx > 0);
+    }
+  }
+
   auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
   controlHints->setVisible(false);
 }
 
 void Npc::onDialogueEnd() {
+  // Go back to what this npc was doing. Those who follow or attack the player turn around on their own.
+  if (_wasFacingRightBeforeDialogue && !_party && _disposition != Npc::Disposition::ENEMY) {
+    setFacingRight(*_wasFacingRightBeforeDialogue);
+  }
+  _wasFacingRightBeforeDialogue.reset();
+
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   auto player = gmMgr->getPlayer();
   if (!player) {
@@ -622,6 +639,7 @@ Npc::Profile::Profile(const fs::path& jsonFilePath) {
   isRecruitable = json["isRecruitable"].GetBool();
   isTradable = json["isTradable"].GetBool();
   shouldSandbox = json["shouldSandbox"].GetBool();
+  canTurnAround = json_util::extract<bool>(json, "canTurnAround", true);
 }
 
 }  // namespace requiem

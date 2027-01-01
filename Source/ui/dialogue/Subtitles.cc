@@ -132,7 +132,6 @@ void Subtitles::beginSubtitles() {
     return;
   }
 
-  _speaker.clear();
   _isOngoing = true;
   updateVisibility();
   _isTransitioning = true;
@@ -272,9 +271,6 @@ void Subtitles::showNextSubtitle() {
   if (!_subtitleQueue.empty()) {
     _currentSubtitle = _subtitleQueue.front();
     _subtitleQueue.pop();
-    if (!_currentSubtitle.speaker.empty()) {
-      _speaker = _currentSubtitle.speaker;
-    }
     // The whole line is centered, and its letters stay where they appear.
     _label->setString(_currentSubtitle.line);
     _label->setPositionX(std::round((Director::getInstance()->getWinSize().width - _label->getContentSize().width) / 2));
@@ -323,7 +319,9 @@ void Subtitles::showNextSubtitle() {
     DialogueListView* dialogueListView = dialogueMenu->getDialogueListView();
     dialogueListView->setObjects<vector>(children);
     dialogueListView->selectFirst();
-    dialogueMenu->setTitle(_speaker);
+    // It's the player's turn to speak.
+    const auto player = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager()->getPlayer();
+    dialogueMenu->setTitle(player->isNameKnown() ? player->getCharacterProfile().name : "You");
     dialogueMenu->updatePosition();
     dialogueMenu->getLayer()->setVisible(true);
   }

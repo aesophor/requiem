@@ -3,6 +3,7 @@
 #ifndef REQUIEM_CHARACTER_NPC_H_
 #define REQUIEM_CHARACTER_NPC_H_
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -56,6 +57,7 @@ class Npc final : public Character, public Interactable {
     bool isRecruitable;
     bool isTradable;
     bool shouldSandbox;
+    bool canTurnAround;  // false if the sprite includes furniture, e.g. the chair this npc sits on
   };
 
   explicit Npc(const std::filesystem::path& jsonFilePath);
@@ -152,6 +154,9 @@ class Npc final : public Character, public Interactable {
   DialogueTree _dialogueTree;
   Npc::Disposition _disposition;
   NpcController _npcController;
+  // Which way this npc looked before it turned to the player to talk.
+  std::optional<bool> _wasFacingRightBeforeDialogue;
+
   bool _isEnabled;
   bool _isPresenceInitialized{};  // false until the first update on the current map
   float _opacity{1.0f};

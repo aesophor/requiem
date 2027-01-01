@@ -19,8 +19,6 @@ namespace {
 
 const string kStatsPaneBg = kPauseMenuDir / "stats_bg_13_rows.png";
 
-// The player remembers his name at the end of this quest.
-constexpr char kNameRememberedQuest[] = "Data/quest/main/01_a_near_escape.json";
 constexpr char kUnknownName[] = "???";
 
 }  // namespace
@@ -84,9 +82,7 @@ void StatsPane::update() {
   const Player& player = *_pauseMenu->getPlayer();
   Character::Profile& profile = _pauseMenu->getPlayer()->getCharacterProfile();
 
-  const auto quest = _pauseMenu->getPlayer()->getQuestBook().getQuest(kNameRememberedQuest);
-  const bool isNameRemembered = !quest.has_value() || (*quest)->isCompleted();
-  _name->setString(isNameRemembered ? profile.name : kUnknownName);
+  _name->setString(_pauseMenu->getPlayer()->isNameKnown() ? profile.name : kUnknownName);
   _level->setString(string_util::format("Level %d", profile.level));
   _health->setString(string_util::format("%d / %d", profile.health, profile.fullHealth));
   _magicka->setString(string_util::format("%d / %d", profile.magicka, profile.fullMagicka));

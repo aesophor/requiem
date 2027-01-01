@@ -55,6 +55,8 @@ class Player final : public Character, public Controllable {
   void updateInteractableHint();
 
   inline QuestBook& getQuestBook() { return _questBook; }
+  // False until the player remembers his own name.
+  bool isNameKnown();
 
  private:
   // Tell the player that there's something to pick up.

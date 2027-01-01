@@ -37,6 +37,9 @@ constexpr auto kPlayerBodyMaskBits = kFeet | kEnemy | kMeleeWeapon | kProjectile
 constexpr auto kPlayerFeetMaskBits = kGround | kPlatform | kWall | kItem | kNpc | kPortal | kInteractable;
 constexpr auto kPlayerWeaponMaskBits = kEnemy;
 
+// The player remembers his name at the end of this quest.
+constexpr char kNameRememberedQuest[] = "Data/quest/main/01_a_near_escape.json";
+
 constexpr char kGameOverText[] = "You died.";
 
 // e.g. "Peach", "Peach x3" or "15 gold".
@@ -285,6 +288,11 @@ void Player::restoreFully() {
 
   auto hud = SceneManager::the().getCurrentScene<GameScene>()->getHud();
   hud->updateStatusBars();
+}
+
+bool Player::isNameKnown() {
+  const auto quest = _questBook.getQuest(kNameRememberedQuest);
+  return !quest.has_value() || (*quest)->isCompleted();
 }
 
 bool Player::placeFurniture(Furniture* furniture) {

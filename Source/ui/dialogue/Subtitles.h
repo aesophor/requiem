@@ -35,8 +35,6 @@ class Subtitles : public Controllable {
   // Zero if there aren't any, or if they are on their way out.
   float getLowerCoveredHeight() const;
   float getUpperCoveredHeight() const;
-  // The one who has spoken most recently, e.g. "Joanna" or "???". Empty if nobody has.
-  inline const std::string& getSpeaker() const { return _speaker; }
   inline const std::string& getCurrentText() const { return _currentSubtitle.text; }
 
   static constexpr auto kLetterboxTransitionDuration{1.0f};
@@ -63,7 +61,6 @@ class Subtitles : public Controllable {
 
   std::queue<Subtitles::Subtitle> _subtitleQueue;
   Subtitles::Subtitle _currentSubtitle{""};
-  std::string _speaker;
   bool _isOngoing{};
   bool _isTransitioning{};
   bool _isEnding{};
