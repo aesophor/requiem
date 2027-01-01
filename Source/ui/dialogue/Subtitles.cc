@@ -23,6 +23,8 @@ constexpr auto kShowCharInterval = .03f;
 constexpr auto kLetterboxHeight = 50;
 constexpr auto kSubtitlesY = 26;
 constexpr auto kNextSubtitleIconGap = 12;
+constexpr auto kNextSubtitleIconFloatingSpeed = 5.0f;
+constexpr auto kNextSubtitleIconFloatingDisplacement = 1.5f;
 constexpr size_t kMaxSpeakerLength = 20;
 
 // A line begins with its speaker, e.g. "Joanna: Hey.", unless it's a description.
@@ -55,6 +57,7 @@ Subtitles::Subtitles()
   _lowerLetterbox->setScaleY(kLetterboxHeight);
 
   _nextSubtitleIcon->setVisible(false);
+  _nextSubtitleIcon->setRotation(90);  // the triangle in the image points to the right
   ax_util::setAliasTexParameters(_nextSubtitleIcon);
 
   _layer->addChild(_upperLetterbox);
@@ -66,6 +69,7 @@ Subtitles::Subtitles()
 
 void Subtitles::update(const float delta) {
   updateVisibility();
+  updateNextSubtitleIcon(delta);
 
   if (!_layer->isVisible() || _label->getString().size()  == _currentSubtitle.text.size()) {
     return;
@@ -190,8 +194,21 @@ void Subtitles::finishCurrentSubtitle() {
 
 void Subtitles::showNextSubtitleIcon() {
   const float x = _label->getPositionX() + _label->getContentSize().width + kNextSubtitleIconGap;
-  _nextSubtitleIcon->setPosition({std::round(x), _label->getPositionY() - 1});
+  _nextSubtitleIcon->setPositionX(std::round(x));
   _nextSubtitleIcon->setVisible(true);
+  _nextSubtitleIconTimer = 0;
+  updateNextSubtitleIcon(0);
+}
+
+// Floats up and down like an item on the ground, see Item::handleVerticalFloatingMovement().
+void Subtitles::updateNextSubtitleIcon(const float delta) {
+  if (!_nextSubtitleIcon->isVisible()) {
+    return;
+  }
+
+  _nextSubtitleIconTimer += delta;
+  const float offsetY = std::sin(_nextSubtitleIconTimer * kNextSubtitleIconFloatingSpeed) * kNextSubtitleIconFloatingDisplacement;
+  _nextSubtitleIcon->setPositionY(_label->getPositionY() - 1 + offsetY);
 }
 
 void Subtitles::updateVisibility() {

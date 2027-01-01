@@ -39,6 +39,7 @@ class Subtitles : public Controllable {
 
  private:
   void showNextSubtitleIcon();
+  void updateNextSubtitleIcon(const float delta);
   // The HUD and the control hints make room for subtitles, and the HUD also does so for windows.
   void updateVisibility();
 
@@ -59,6 +60,7 @@ class Subtitles : public Controllable {
   bool _isOngoing{};
   bool _isTransitioning{};
   float _timer{};
+  float _nextSubtitleIconTimer{};
 };
 
 }  // namespace requiem
