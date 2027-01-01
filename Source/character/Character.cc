@@ -631,6 +631,12 @@ void Character::onBodyContactWithEnemyBody(Character* enemy) {
   enemy->inflictDamage(this, absorbDamage(25));
 }
 
+void Character::beforeMapChanged() {
+  // The enemies are about to be freed with the map. Those killed by someone else may still be in range.
+  setLockedOnTarget(nullptr);
+  _inRangeTargets.clear();
+}
+
 void Character::onMeleeWeaponContactWithEnemyBody(Character* enemy) {
   if (_isUsingSkill &&
       _currentlyUsedSkill->getSkillProfile().skillType == Skill::Type::MELEE &&

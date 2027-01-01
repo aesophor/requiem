@@ -207,7 +207,7 @@ void Npc::onKilled() {
 }
 
 void Npc::beforeMapChanged() {
-  setLockedOnTarget(nullptr);
+  Character::beforeMapChanged();
   _npcController.clearMoveDest();
   _npcController.resetNavigation();
 

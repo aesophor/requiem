@@ -175,7 +175,7 @@ class Character : public DynamicActor, public Importable {
   virtual void onFallToGroundOrPlatform();
   virtual void onBodyContactWithEnemyBody(Character* enemy);
   virtual void onMeleeWeaponContactWithEnemyBody(Character* enemy);
-  virtual void beforeMapChanged() {}
+  virtual void beforeMapChanged();
 
   virtual bool isMovementDisallowed() const;
   virtual bool isJumpingDownDisallowed() const;

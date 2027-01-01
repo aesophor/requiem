@@ -122,6 +122,7 @@ void GameMapManager::destroyGameMap() {
   setNpcsAllowedToAct(false);
 
   if (_player) {
+    _player->beforeMapChanged();
     for (auto ally : _player->getAllies()) {
       ally->beforeMapChanged();
     }
