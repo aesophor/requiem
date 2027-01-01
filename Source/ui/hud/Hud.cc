@@ -30,7 +30,6 @@ constexpr float kDescBgY = -25.0f;
 constexpr float kDescGap = 3.0f;
 constexpr float kMealNameOffsetX = 16.0f;
 constexpr float kDescPadding = 5.0f;
-constexpr float kWeaponIconScale = 2.0f;
 
 // Stretch the strip behind a label so that longer texts fit in.
 void fitDescBg(ui::ImageView* descBg, const Label* label, const float textOffsetX) {
@@ -99,7 +98,6 @@ void Hud::updateEquippedWeapon() {
     // Replace weapon icon
     _equippedWeapon->loadTexture(weapon->getIconPath().native());
     _equippedWeapon->setPosition(_equippedWeaponBg->getPosition());
-    _equippedWeapon->setScale(kWeaponIconScale);
     ax_util::setAliasTexParameters(_equippedWeapon);
     // Update weapon desc label
     _equippedWeaponDesc->setString(weapon->getItemProfile().name);
