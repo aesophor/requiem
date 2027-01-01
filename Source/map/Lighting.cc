@@ -133,12 +133,13 @@ void Lighting::addLightSource(StaticActor* staticActor) {
   _staticLightSources.push_back({{x, y}, lightSourceSprite});
 }
 
-void Lighting::addLightSource(const float x, const float y) {
+Sprite* Lighting::addLightSource(const float x, const float y) {
   Sprite* lightSourceSprite = Sprite::create(kLightSource.c_str());
   lightSourceSprite->setBlendFunc({backend::BlendFactor::ZERO, backend::BlendFactor::ONE_MINUS_SRC_ALPHA});
   lightSourceSprite->retain();
 
   _staticLightSources.push_back({{x, y}, lightSourceSprite});
+  return lightSourceSprite;
 }
 
 void Lighting::setDarknessOverlaySize(const float width, const float height) {

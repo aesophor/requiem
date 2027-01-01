@@ -23,7 +23,7 @@ class Lighting final {
   void update();
   void addLightSource(DynamicActor* dynamicActor);
   void addLightSource(StaticActor* staticActor);
-  void addLightSource(const float x, const float y);
+  ax::Sprite* addLightSource(const float x, const float y);
   void setDarknessOverlaySize(const float width, const float height);
   void clear();
 

@@ -218,6 +218,8 @@ class GameMap final {
   void createNpcs();
   void createChests();
   void createLightSources();
+  void addConditionalNode(const std::string& condition, ax::Node* node);
+  void updateConditionalNodes();
   void createAnimatedObjects();
   void createParallaxBackground();
 
@@ -236,6 +238,9 @@ class GameMap final {
   std::shared_ptr<Character> _boss;
   std::list<b2Body*> _tmxTiledMapBodies;
   std::unordered_set<std::shared_ptr<StaticActor>> _staticActors;
+
+  // Static objects and lights which are only visible while a condition holds. See StoryFlags.h
+  std::vector<std::pair<std::string, ax::Node*>> _conditionalNodes;
   std::unordered_set<std::shared_ptr<DynamicActor>> _dynamicActors;
   std::vector<std::unique_ptr<GameMap::Trigger>> _triggers;
   std::vector<std::unique_ptr<GameMap::Portal>> _portals;

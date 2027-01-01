@@ -78,6 +78,8 @@ void GameMap::update(const float delta) {
   for (auto& actor : _dynamicActors) {
     actor->update(delta);
   }
+
+  updateConditionalNodes();
 }
 
 void GameMap::createObjects() {
@@ -591,7 +593,8 @@ void GameMap::createLightSources() {
     const float x = valMap.at("x").asFloat();
     const float y = valMap.at("y").asFloat();
 
-    _lighting->addLightSource(x, y);
+    Sprite* lightSourceSprite = _lighting->addLightSource(x, y);
+    addConditionalNode(ax_util::extract<string>(valMap, "spawnCondition", ""), lightSourceSprite);
   }
 }
 
@@ -608,7 +611,26 @@ void GameMap::createAnimatedObjects() {
     const float zOrder = valMap.contains("zOrder") ? valMap.at("zOrder").asInt() : z_order::kStaticObjects;
 
     auto staticObject = std::make_shared<StaticObject>(textureResDir, framesName, frameInterval, flipped, zOrder);
-    showStaticActor(std::move(staticObject), x, y);
+    const StaticActor* shownObject = showStaticActor(std::move(staticObject), x, y);
+    if (shownObject) {
+      addConditionalNode(ax_util::extract<string>(valMap, "spawnCondition", ""), shownObject->getBodySprite());
+    }
+  }
+}
+
+void GameMap::addConditionalNode(const string& condition, Node* node) {
+  if (condition.empty()) {
+    return;
+  }
+
+  _conditionalNodes.push_back({condition, node});
+  updateConditionalNodes();
+}
+
+void GameMap::updateConditionalNodes() {
+  auto storyFlags = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags();
+  for (const auto& [condition, node] : _conditionalNodes) {
+    node->setVisible(storyFlags->evaluate(condition));
   }
 }
 

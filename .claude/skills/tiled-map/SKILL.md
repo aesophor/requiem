@@ -59,8 +59,9 @@ map.setProperty("bgm", "Music/Breeze.mp3");
 | Trigger | rectangle | cmds, canBeTriggeredOnlyOnce, canBeTriggeredOnlyByPlayer, shouldBlockWhileInBossFight, controlHintText, damage |
 | Npcs | point | json (optional: isFacingRight, spawnCondition, shouldShowDuring{Dawn,Day,Dusk,Night}, routineBeginHour + routineEndHour + routineCondition: the hours that replace shouldShowDuring* while the condition holds) |
 | Chest | point | items |
-| AnimatedObjects | point | textureResDir, framesName, frameInterval (optional: flipped, zOrder) |
-| LightSources, Player | point | |
+| AnimatedObjects | point | textureResDir, framesName, frameInterval (optional: flipped, zOrder, spawnCondition: only visible while it holds) |
+| LightSources | point | (optional: spawnCondition: only lit while it holds) |
+| Player | point | |
 
 - Portals, triggers and chests are identified by their index in the layer. `destPortalID` is the
   index of a portal in the destination map, and save data stores these indexes too. Only append;
