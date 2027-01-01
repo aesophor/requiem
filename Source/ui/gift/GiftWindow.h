@@ -55,6 +55,7 @@ class GiftWindow final : public Window {
   Npc* _npc;
   std::unique_ptr<GiftListView> _giftListView;
   bool _isGiven{};
+  bool _wereControlHintsVisible{};
 };
 
 }  // namespace requiem

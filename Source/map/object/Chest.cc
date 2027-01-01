@@ -5,6 +5,7 @@
 #include "Assets.h"
 #include "Audio.h"
 #include "Constants.h"
+#include "character/Player.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
 #include "util/AxUtil.h"
@@ -92,7 +93,7 @@ void Chest::defineBody(b2BodyType bodyType,
     .buildFixture();
 }
 
-void Chest::onInteract(Character*) {
+void Chest::onInteract(Character* user) {
   if (_isOpened) {
     return;
   }
@@ -110,6 +111,10 @@ void Chest::onInteract(Character*) {
   gmMgr->setOpened(_tmxMapFilePath, kType, _chestId, true);
 
   Audio::the().playSfx(kSfxChestOpened);
+
+  if (auto player = dynamic_cast<Player*>(user)) {
+    player->updateInteractableHint();
+  }
 }
 
 void Chest::showHintUI() {

@@ -90,6 +90,20 @@ ControlHints::ControlHints()
 
     {{EventKeyboard::KeyCode::KEY_ENTER},
       "Confirm", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Close", colorscheme::kWhite},
+  };
+
+  _profiles[ControlHints::Profile::GIFT] = {
+    {{EventKeyboard::KeyCode::KEY_UP_ARROW, EventKeyboard::KeyCode::KEY_DOWN_ARROW},
+     "Select", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ENTER},
+     "Give", colorscheme::kWhite},
+
+    {{EventKeyboard::KeyCode::KEY_ESCAPE},
+     "Back", colorscheme::kWhite},
   };
 
   _profiles[ControlHints::Profile::COOKING] = {
@@ -186,7 +200,7 @@ void ControlHints::popProfile() {
 }
 
 bool ControlHints::isShown(const vector<EventKeyboard::KeyCode>& keyCodes) {
-  const auto& hints = getCurrentProfileHints();
+  const auto& hints = _profiles[ControlHints::Profile::GAME];
 
   return std::find_if(hints.begin(),
                       hints.end(),
@@ -198,7 +212,7 @@ bool ControlHints::isShown(const vector<EventKeyboard::KeyCode>& keyCodes) {
 void ControlHints::insert(const vector<EventKeyboard::KeyCode>& keyCodes,
                           const string& text,
                           const Color4B& textColor) {
-  auto& hints = getCurrentProfileHints();
+  auto& hints = _profiles[ControlHints::Profile::GAME];
 
   if (hints.size() >= CONTROL_HINTS_MAX_ITEMS) {
     VGLOG(LOG_WARN, "Unable to add more control hints! Currently have %d.",
@@ -211,6 +225,7 @@ void ControlHints::insert(const vector<EventKeyboard::KeyCode>& keyCodes,
   }
 
   hints.push_back({keyCodes, text, textColor});
+  hints.back().getLayout()->setVisible(getCurrentProfile() == ControlHints::Profile::GAME);
   _layer->addChild(hints.back().getLayout());
   _layer->setCameraMask(_layer->getCameraMask());
 
@@ -218,7 +233,7 @@ void ControlHints::insert(const vector<EventKeyboard::KeyCode>& keyCodes,
 }
 
 void ControlHints::remove(const vector<EventKeyboard::KeyCode>& keyCodes) {
-  auto& hints = getCurrentProfileHints();
+  auto& hints = _profiles[ControlHints::Profile::GAME];
 
   if (hints.empty()) {
     return;

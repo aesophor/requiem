@@ -40,6 +40,9 @@ class TradeWindow : public Window {
   inline Character* getSeller() const { return _seller; }
 
  private:
+  // Stay on the selected tab if the seller has such items, or else select the first tab with any.
+  void selectNonEmptyTab();
+
   ax::ui::ImageView* _contentBackground;
   std::unique_ptr<TabView> _tabView;
   std::unique_ptr<TradeListView> _tradeListView;

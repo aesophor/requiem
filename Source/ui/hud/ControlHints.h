@@ -34,6 +34,7 @@ class ControlHints final {
     PAUSE_MENU_VILLAGERS,
     PAUSE_MENU_OPTIONS,
     TRADE,
+    GIFT,
     COOKING,
     DECORATE_SELECT,
     DECORATE_SELECT_FIXED,
@@ -50,6 +51,8 @@ class ControlHints final {
   void pushProfile(ControlHints::Profile profile);
   void popProfile();
 
+  // These always refer to the GAME profile. Things may come and go near the player
+  // while another profile is on top of it, e.g. during a trade.
   bool isShown(const std::vector<ax::EventKeyboard::KeyCode>& keyCodes);
   void insert(const std::vector<ax::EventKeyboard::KeyCode>& keyCodes,
               const std::string& text,

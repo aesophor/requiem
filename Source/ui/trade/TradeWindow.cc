@@ -54,6 +54,7 @@ TradeWindow::TradeWindow(Character* buyer, Character* seller, const Mode mode)
   _tabView->addTab("MISC");
   _tabView->addTab("HOME");
   _tabView->selectTab(0);
+  selectNonEmptyTab();
   _contentLayout->addChild(_tabView->getLayout());
 
   // Place trade list view.
@@ -78,7 +79,12 @@ void TradeWindow::update(float) {
       action = isPlayerReceiving ? "Taking from" : "Putting into";
       break;
   }
-  setTitle(string_util::format("%s: %s", action, other->getCharacterProfile().name.c_str()));
+  string title = string_util::format("%s: %s", action, other->getCharacterProfile().name.c_str());
+  if (_mode == Mode::TRADE) {
+    Character* player = isPlayerReceiving ? _buyer : _seller;
+    title += string_util::format(" | Your gold: %d", player->getGoldBalance());
+  }
+  setTitle(title);
 
   Item::Type selectedItemType = static_cast<Item::Type>(_tabView->getSelectedTab()->getIndex());
   _tradeListView->showCharactersItemByType(_seller, selectedItemType);
@@ -117,7 +123,24 @@ void TradeWindow::setVisible(bool visible) {
 
 void TradeWindow::toggleBuySell() {
   std::swap(_buyer, _seller);
+  selectNonEmptyTab();
   update(0);
+}
+
+void TradeWindow::selectNonEmptyTab() {
+  auto isEmpty = [this](const int tabIndex) {
+    return _seller->getInventory()[static_cast<Item::Type>(tabIndex)].empty();
+  };
+
+  if (!isEmpty(_tabView->getSelectedTab()->getIndex())) {
+    return;
+  }
+  for (int i = 0; i < _tabView->getTabCount(); i++) {
+    if (!isEmpty(i)) {
+      _tabView->selectTab(i);
+      return;
+    }
+  }
 }
 
 }  // namespace requiem

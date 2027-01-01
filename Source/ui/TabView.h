@@ -44,6 +44,7 @@ class TabView {
   virtual void selectNext();
 
   TabView::Tab* getSelectedTab() const;
+  inline int getTabCount() const { return static_cast<int>(_tabs.size()); }
   inline ax::ui::Layout* getLayout() const { return _layout; }
 
  protected:

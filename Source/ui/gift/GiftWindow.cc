@@ -84,6 +84,18 @@ void GiftWindow::handleInput() {
 
 void GiftWindow::setVisible(bool visible) {
   const bool isClosing = isVisible() && !visible;
+
+  // The control hints are hidden during a dialogue.
+  auto controlHints = SceneManager::the().getCurrentScene<GameScene>()->getControlHints();
+  if (!isVisible() && visible) {
+    _wereControlHintsVisible = controlHints->isVisible();
+    controlHints->pushProfile(ControlHints::Profile::GIFT);
+    controlHints->setVisible(true);
+  } else if (isClosing) {
+    controlHints->popProfile();
+    controlHints->setVisible(_wereControlHintsVisible);
+  }
+
   Window::setVisible(visible);
 
   if (isClosing && !_isGiven) {

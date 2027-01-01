@@ -140,6 +140,12 @@ bool Npc::removeFromMap() {
   _npcController.resetNavigation();
   hideHintUI();
   _floatingHealthBar->getLayout()->removeFromParentAndCleanup(true);
+
+  // This Npc shares its control hint with whatever else the player is standing at.
+  auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
+  if (auto player = gmMgr->getPlayer()) {
+    player->updateInteractableHint();
+  }
   return true;
 }
 

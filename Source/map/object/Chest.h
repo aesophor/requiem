@@ -24,6 +24,7 @@ class Chest : public DynamicActor, public Interactable {
 
   virtual void onInteract(Character* user) override;  // Interactable
   virtual bool willInteractOnContact() const override { return false; }  // Interactable
+  virtual bool isAvailable() const override { return !_isOpened; }  // Interactable
   virtual void showHintUI() override;  // Interactable
   virtual void hideHintUI() override;  // Interactable
 

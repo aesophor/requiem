@@ -43,7 +43,7 @@ bool RestManager::sleepAtHome(const bool shouldSave) {
     }
   };
 
-  return rest(advanceTime, onAwake);
+  return sleep(advanceTime, onAwake);
 }
 
 bool RestManager::restAtInn() {
@@ -55,10 +55,34 @@ bool RestManager::restAtInn() {
     SceneManager::the().getCurrentScene<GameScene>()->getNotifications()->show("You awaken feeling well rested.");
   };
 
-  return rest(advanceTime, onAwake);
+  return sleep(advanceTime, onAwake);
 }
 
-bool RestManager::rest(const function<void ()>& advanceTime, const function<void ()>& onAwake) {
+bool RestManager::restUntilEvening() {
+  return fadeOutAndIn([this]() {
+    auto scene = SceneManager::the().getCurrentScene<GameScene>();
+    // The evening may have come during the fade. Don't rest until tomorrow's.
+    if (isBeforeEvening()) {
+      scene->getInGameTime()->fastForwardTo(kEveningHour, 0, 0);
+    }
+    scene->getNotifications()->show("It is evening.");
+  });
+}
+
+bool RestManager::isBeforeEvening() const {
+  const int hour = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime()->getHour();
+  return hour >= InGameTime::kDawnBeginHour && hour < kEveningHour;
+}
+
+bool RestManager::sleep(const function<void ()>& advanceTime, const function<void ()>& onAwake) {
+  return fadeOutAndIn([this, advanceTime, onAwake]() {
+    advanceTime();
+    onPlayerSlept();
+    onAwake();
+  });
+}
+
+bool RestManager::fadeOutAndIn(const function<void ()>& whileDark) {
   auto scene = SceneManager::the().getCurrentScene<GameScene>();
   auto player = scene->getGameMapManager()->getPlayer();
   auto shade = scene->getShade()->getImageView();
@@ -71,11 +95,7 @@ bool RestManager::rest(const function<void ()>& advanceTime, const function<void
   _isResting = true;
   shade->runAction(Sequence::create(
       FadeIn::create(Shade::kFadeInSec * 3),
-      CallFunc::create([this, advanceTime, onAwake]() {
-        advanceTime();
-        onPlayerSlept();
-        onAwake();
-      }),
+      CallFunc::create(whileDark),
       FadeOut::create(Shade::kFadeOutSec * 3),
       CallFunc::create([this]() { _isResting = false; }),
       nullptr

@@ -1630,11 +1630,21 @@ void CommandHandler::homeBed(const vector<string>& args) {
     }
   };
 
-  scene->getWindowManager()->push(std::make_unique<ChoiceWindow>("Bed", vector<ChoiceWindow::Choice>{
+  vector<ChoiceWindow::Choice> choices{
       {"Sleep", [sleep]() { sleep(/*shouldSave=*/false); }},
       {"Sleep and save", [sleep]() { sleep(/*shouldSave=*/true); }},
-      {"Leave"},
-  }));
+  };
+  if (scene->getRestManager()->isBeforeEvening()) {
+    choices.push_back({"Rest until evening", []() {
+      auto scene = SceneManager::the().getCurrentScene<GameScene>();
+      if (!scene->getRestManager()->restUntilEvening()) {
+        scene->getNotifications()->show("You can't rest right now.");
+      }
+    }});
+  }
+  choices.push_back({"Leave"});
+
+  scene->getWindowManager()->push(std::make_unique<ChoiceWindow>("Bed", std::move(choices)));
   setSuccess();
 }
 
