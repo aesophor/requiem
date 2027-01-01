@@ -700,7 +700,8 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
       "shoulderFar": [rows]  (optional) the one for the "far" shoulder
       "sleeve", "skirt": [fill, fold, trim]   colour letters for the rest above and below the belt: they go by what is
                            painted there (black, lighter cloth, coloured trim), so the painted folds stay
-      "scrap": "C"         colour of cut-off bits that are smaller than "scrapBelow" (12) pixels"""
+      "scrap": "C"         colour of cut-off bits that are smaller than "scrapBelow" (12) pixels
+      "touch": [op, ...]   (optional) last corrections by hand for single frames, see touch_up"""
     colors = {k: rgb(v) for k, v in conf['colors'].items()}
     inner = {q for q in pts if q not in edge}
     sleeve, skirt = conf['sleeve'], conf['skirt']
@@ -752,7 +753,38 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
                     q = (x0 + i * face, y0 + j)
                     if ch in colors and q in inner:
                         out[q] = ch
+    for op in conf.get('touch', []):
+        if fr.key in touch_frames(op):
+            touch_up(fr, out, op)
     return {q: colors[ch] for q, ch in out.items()}
+
+
+def touch_frames(op):
+    """"frames": ["running/0", "crouching/1-2"] as a set of keys"""
+    out = set()
+    for name in op['frames']:
+        a, n = name.rsplit('/', 1)
+        first, _, last = n.partition('-')
+        out.update((a, i) for i in range(int(first), int(last or first) + 1))
+    return out
+
+
+def touch_up(fr, out, op):
+    """Corrects the colour letters of the plates (out) in the frames of one op. It never adds pixels to the armor and
+    never changes its black outline. {"frames": ["running/0", "crouching/1-2"], and one of
+      "at": [x, y], "rows": ["LA.", ...]   a small drawing with its top left corner there, "." = leave it
+      "to": "D" or {"C": "D", "B": "C"}    new colours in an area as in the overrides ("rect", "poly", "px"; without an
+                                           area the whole frame); "rim": true = only the pixels next to the background}"""
+    if 'at' in op:
+        x0, y0 = op['at']
+        new = {(x0 + i, y0 + j): ch for j, row in enumerate(op['rows']) for i, ch in enumerate(row) if ch != '.'}
+    else:
+        area = op_area(op, fr, out)
+        if op.get('rim'):
+            area = [(x, y) for x, y in area if any((x + dx, y + dy) not in fr.px for dx, dy in N4)]
+        to = op['to']
+        new = {q: to.get(out[q], out[q]) if isinstance(to, dict) else to for q in area if q in out}
+    out.update((q, ch) for q, ch in new.items() if q in out)
 
 
 def recolor(fr, px, lab, label, recipe, head=None, torso=None):
@@ -1043,6 +1075,15 @@ def check_recipe(path, r):
             unknown = set(''.join(k[name])) - set(k['colors'])
             if unknown:
                 bad(f'plates.{name} uses {"".join(sorted(unknown))!r}, which "colors" does not have')
+        for op in k.get('touch', []):
+            if not op.get('frames') or ('rows' if 'at' in op else 'to') not in op:
+                bad('plates.touch: every entry needs "frames", and "at" with "rows" or "to"')
+            if not all(re.fullmatch(r'\w+/\d+(-\d+)?', f) for f in op['frames']):
+                bad('plates.touch: "frames" are names like "running/0" or "running/0-3"')
+            to = op['rows'] if 'at' in op else op['to'].values() if isinstance(op['to'], dict) else op['to']
+            unknown = set(''.join(to)) - set(k['colors']) - ({'.'} if 'at' in op else set())
+            if unknown:
+                bad(f'plates.touch uses {"".join(sorted(unknown))!r}, which "colors" does not have')
     if 'torso' in r and ('tones' not in r['torso'] or r['slot'] != 'armor'):
         bad('"torso" is only for armor and needs "tones"')
     if r['slot'] == 'headgear':

@@ -66,6 +66,11 @@ every key.
   fit. `sleeve` and `skirt` (below the belt) are the colours for the painted black, folds and trim, so the coat-tails
   keep the artist's folds: keep them darker than the chest. `scrap` is the colour of cut-off bits. For another armor copy
   `iron_armor` or `leather_armor` and change the drawings; the places are shared by all armors.
+  `touch` holds the last corrections by hand for single frames, as small drawings or as new colours in an area (see
+  `touch_up`): a highlight where the pose has no `torso`, a dark flying coat-tail with a black rim. Give the same touch to
+  all frames that show the same drawing, and check it again after a change of the masks:
+  `"touch": [{"frames": ["running/1-3"], "at": [70, 60], "rows": ["AL.", "BAB"]},
+  {"frames": ["crouching/0"], "rect": [54, 58, 63, 71], "rim": true, "to": "K"}]`
 - `"torso": {"tones": [...], "belt": [...], "shoulders": [...]}` is the older, simpler way (stripes).
 
 **Weapons** are drawn from the hand to the tip in every frame, lengths in pixels:
