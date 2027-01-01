@@ -52,7 +52,7 @@ void InGameTime::fastForward(const int secondDelta) {
 void InGameTime::fastForwardTo(const int hour, const int minute, const int second) {
   constexpr int kSecondsPerDay = 24 * 60 * 60;
   int secondDelta = (second + 60 * minute + 3600 * hour) - (_second + 60 * _minute + 3600 * _hour);
-  if (secondDelta <= 0) {
+  if (secondDelta < 0) {
     secondDelta += kSecondsPerDay;
   }
   fastForward(secondDelta);

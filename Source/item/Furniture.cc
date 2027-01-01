@@ -41,7 +41,6 @@ Furniture::Profile::Profile(const fs::path& jsonFilePath) {
   placement = (placementStr == kPlacementWall) ? Placement::WALL : Placement::FLOOR;
 
   isFixed = json["isFixed"].GetBool();
-  isKeepsake = json_util::extract<bool>(json, "isKeepsake", false);
   for (const auto& cmd : json["interactCmds"].GetArray()) {
     interactCmds.push_back(cmd.GetString());
   }

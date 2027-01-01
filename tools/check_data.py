@@ -1070,14 +1070,14 @@ def check_furniture(data, report):
         name = res(file)
         if is_furniture != (item.get("itemType") == furniture_type):
             report.error(name, "itemType %d and a path with 'furniture' in it belong together" % furniture_type)
+        if type(item.get("isKeepsake", False)) is not bool:  # any item can have it, see Source/item/Item.cc
+            report.error(name, "'isKeepsake' has to be of type bool (ignored)")
         if not is_furniture:
             continue
 
         for key, kind in required.items():
             if type(item.get(key)) is not kind:
                 report.error(name, "'%s' has to be of type %s (crashes)" % (key, kind.__name__))
-        if type(item.get("isKeepsake", False)) is not bool:
-            report.error(name, "'isKeepsake' has to be of type bool (ignored)")
         if item.get("placement") not in ("floor", "wall"):
             report.error(name, "placement has to be 'floor' or 'wall', not %s" % quote(str(item.get("placement"))))
         if item.get("interactCmds") and not item.get("interactHint"):

@@ -23,6 +23,7 @@ class Key : public MiscItem {
 
   // Without its key, the player may never be able to open a door again.
   virtual bool isDisposable() const override { return false; }  // Item
+  virtual bool isStorable() const override { return false; }  // Item
 
   inline const Key::Profile& getKeyProfile() const { return _keyProfile; }
 

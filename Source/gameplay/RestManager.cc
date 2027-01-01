@@ -26,7 +26,9 @@ constexpr int kHomeQuestSleepStage = 1;
 
 bool RestManager::sleepAtHome(const bool shouldSave) {
   auto advanceTime = []() {
-    SceneManager::the().getCurrentScene<GameScene>()->getInGameTime()->fastForwardTo(kWakeUpHour, 0, 0);
+    auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
+    inGameTime->fastForward(1);  // at exactly kWakeUpHour, sleep until the next morning
+    inGameTime->fastForwardTo(kWakeUpHour, 0, 0);
   };
 
   auto onAwake = [this, shouldSave]() {

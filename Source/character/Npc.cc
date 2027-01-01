@@ -563,7 +563,7 @@ void Npc::setDisposition(Npc::Disposition disposition) {
 
 bool Npc::shouldShowAtCurrentInGameTime(const InGameTime& inGameTime) const {
   if (_party) {
-    return true;
+    return !_party->isGuestLeaving(_characterProfile.jsonFilePath);
   }
 
   const auto storyFlags = SceneManager::the().getCurrentScene<GameScene>()->getStoryFlags();

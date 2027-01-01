@@ -54,6 +54,7 @@ class Party final {
                    const float y);
   void sendGuestBack();
   void updateGuest();
+  bool isGuestLeaving(const std::string& characterJsonFilePath) const;
   void beforeMapChanged(const std::string& newTmxMapFilePath);
   void afterMapChanged();
 
@@ -79,6 +80,7 @@ class Party final {
     std::string characterJsonFilePath;
     std::optional<WaitingLocationInfo> prevLocationInfo;  // empty if it was following the leader
     int day{};
+    bool isLeaving{};  // fading out, before it goes back to where it was waiting
   };
 
   void showGuest();

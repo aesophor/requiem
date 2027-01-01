@@ -763,6 +763,11 @@ void CommandHandler::dinnerGuest(const vector<string>& args) {
     return;
   }
 
+  if (!scene->getStoryFlags()->get("home_entered")) {
+    setError("The player hasn't moved into the house yet.");
+    return;
+  }
+
   Character* member = player->getParty()->getMember(args[1]);
   if (!member) {
     setError(string_util::format("Failed to invite [%s], not in the player's party", args[1].c_str()));
@@ -1612,6 +1617,12 @@ void CommandHandler::homeBed(const vector<string>& args) {
     return;
   }
 
+  auto scene = SceneManager::the().getCurrentScene<GameScene>();
+  if (!scene->getHomeDecor()->isAtHome()) {
+    setError("The player isn't at home.");
+    return;
+  }
+
   auto sleep = [](const bool shouldSave) {
     auto scene = SceneManager::the().getCurrentScene<GameScene>();
     if (!scene->getRestManager()->sleepAtHome(shouldSave)) {
@@ -1619,8 +1630,7 @@ void CommandHandler::homeBed(const vector<string>& args) {
     }
   };
 
-  auto wm = SceneManager::the().getCurrentScene<GameScene>()->getWindowManager();
-  wm->push(std::make_unique<ChoiceWindow>("Bed", vector<ChoiceWindow::Choice>{
+  scene->getWindowManager()->push(std::make_unique<ChoiceWindow>("Bed", vector<ChoiceWindow::Choice>{
       {"Sleep", [sleep]() { sleep(/*shouldSave=*/false); }},
       {"Sleep and save", [sleep]() { sleep(/*shouldSave=*/true); }},
       {"Leave"},
@@ -1638,6 +1648,11 @@ void CommandHandler::homeStorage(const vector<string>& args) {
   Player* player = scene->getGameMapManager()->getPlayer();
   if (!player) {
     setError("Failed to get player");
+    return;
+  }
+
+  if (!scene->getHomeDecor()->isAtHome()) {
+    setError("The player isn't at home.");
     return;
   }
 
@@ -1660,6 +1675,11 @@ void CommandHandler::cook(const vector<string>& args) {
   auto scene = SceneManager::the().getCurrentScene<GameScene>();
   if (!scene->getGameMapManager()->getPlayer()) {
     setError("Failed to get player");
+    return;
+  }
+
+  if (!scene->getHomeDecor()->isAtHome()) {
+    setError("The player isn't at home.");
     return;
   }
 

@@ -24,7 +24,6 @@ class Furniture final : public Item {
 
     Furniture::Placement placement;
     bool isFixed;  // belongs to the house: can be moved around in it, but never taken away
-    bool isKeepsake;  // a memory of somebody: can be stored, but never sold, discarded or given away
     std::vector<std::string> interactCmds;  // executed when the player interacts with it
     std::string interactHint;
   };
@@ -33,7 +32,7 @@ class Furniture final : public Item {
   virtual ~Furniture() override = default;
 
   virtual void import(const std::filesystem::path& jsonFilePath) override;  // Importable
-  virtual bool isDisposable() const override { return !isFixed() && !_furnitureProfile.isKeepsake; }  // Item
+  virtual bool isDisposable() const override { return !isFixed() && Item::isDisposable(); }  // Item
   virtual bool isStorable() const override { return !isFixed(); }  // Item
 
   inline const Furniture::Profile& getFurnitureProfile() const { return _furnitureProfile; }

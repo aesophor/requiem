@@ -213,8 +213,17 @@ void Party::updateGuest() {
   if (_guest && _guest->day != scene->getInGameTime()->getDay() &&
       !scene->getGameMapManager()->isLoadingGameMap() &&
       !scene->getDialogueManager()->getSubtitles()->isOngoing() && scene->getWindowManager()->isEmpty()) {
-    sendGuestBack();
+    // A guest who was following the leader just stays, and follows again.
+    _guest->isLeaving = _guest->prevLocationInfo.has_value();
+    const auto npc = dynamic_cast<Npc*>(getMember(_guest->characterJsonFilePath));
+    if (!_guest->isLeaving || !npc || npc->isOutOfSight()) {
+      sendGuestBack();
+    }
   }
+}
+
+bool Party::isGuestLeaving(const string& characterJsonFilePath) const {
+  return _guest && _guest->isLeaving && _guest->characterJsonFilePath == characterJsonFilePath;
 }
 
 void Party::beforeMapChanged(const string& newTmxMapFilePath) {

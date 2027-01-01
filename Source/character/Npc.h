@@ -115,6 +115,8 @@ class Npc final : public Character, public Interactable {
   }
   // Villagers can't walk, so they fade in and out when they come and go.
   inline bool isFading() const { return _isShownOnMap && _opacity > 0.0f && _opacity < 1.0f; }
+  // Whether there's nothing left to fade out.
+  inline bool isOutOfSight() const { return !_isShownOnMap || _isKilled || _opacity <= 0.0f; }
 
   inline void setShowDuringDawn(const bool showDuringDawn) { _shouldShowDuringDawn = showDuringDawn; }
   inline void setShowDuringDay(const bool showDuringDay) { _shouldShowDuringDay = showDuringDay; }

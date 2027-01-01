@@ -145,6 +145,7 @@ Item::Profile::Profile(const fs::path& jsonFilePath) : jsonFilePath(jsonFilePath
   name = json["name"].GetString();
   desc = json["desc"].GetString();
   price = json["price"].GetInt();
+  isKeepsake = json_util::extract<bool>(json, "isKeepsake", false);
 }
 
 }  // namespace requiem

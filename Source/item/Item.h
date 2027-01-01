@@ -33,6 +33,7 @@ class Item : public DynamicActor, public Importable {
     std::string name;
     std::string desc;
     int price;
+    bool isKeepsake;  // a memory of somebody: can be stored, but never sold, discarded or given away
   };
 
   // Create an item by automatically deducing its concrete type
@@ -53,9 +54,9 @@ class Item : public DynamicActor, public Importable {
   bool isGold() const;
 
   // Whether the owner can part with this item by discarding it, selling it or giving it away.
-  virtual bool isDisposable() const { return true; }
+  virtual bool isDisposable() const { return !_itemProfile.isKeepsake; }
   // Whether this item can be put into the chest at home.
-  virtual bool isStorable() const { return isDisposable() && !isGold(); }
+  virtual bool isStorable() const { return !isGold(); }
 
   inline int getAmount() const { return _amount; }
   inline void setAmount(int amount) { _amount = amount; }

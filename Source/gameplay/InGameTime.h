@@ -17,6 +17,7 @@ class InGameTime final {
   void update(const float delta);
   void fastForward(const int secondsDelta);
   // Move on to the next time the clock shows the given time, which may be tomorrow.
+  // Nothing happens if it already shows that time.
   void fastForwardTo(const int hour, const int minute, const int second);
   void runAfter(const int hours, const int minutes, const int seconds, const std::string& cmd);
 
