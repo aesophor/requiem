@@ -1138,7 +1138,7 @@ void CommandHandler::beginBossFight(const vector<string>& args) {
 
 void CommandHandler::setInGameTime(const vector<string>& args) {
   if (args.size() < 4) {
-    setError(string_util::format("Usage: %s <hour> <minute> <second>", args[0].c_str()));
+    setError(string_util::format("Usage: %s <hour> <minute> <second> [extraDays]", args[0].c_str()));
     return;
   }
 
@@ -1184,8 +1184,25 @@ void CommandHandler::setInGameTime(const vector<string>& args) {
     return;
   }
 
+  int extraDays = 0;
+  if (args.size() > 4) {
+    try {
+      extraDays = std::stoi(args[4]);
+    } catch (...) {
+      setError(string_util::format("Invalid argument, extraDays: [%s]", args[4].c_str()));
+      return;
+    }
+    constexpr int kMaxExtraDays = 365;
+    if (extraDays < 0 || extraDays > kMaxExtraDays) {
+      setError(string_util::format("Out of range, extraDays: [%s]", args[4].c_str()));
+      return;
+    }
+  }
+
+  constexpr int kSecondsPerDay = 24 * 60 * 60;
   auto inGameTime = SceneManager::the().getCurrentScene<GameScene>()->getInGameTime();
   inGameTime->fastForwardTo(hour, minute, second);
+  inGameTime->fastForward(extraDays * kSecondsPerDay);
   setSuccess();
 }
 
