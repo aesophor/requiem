@@ -57,7 +57,7 @@ map.setProperty("bgm", "Music/Breeze.mp3");
 | Platform | rectangle | |
 | Portal | rectangle | destMap, destPortalID, willInteractOnContact, shouldAdjustOffsetX, isLocked |
 | Trigger | rectangle | cmds, canBeTriggeredOnlyOnce, canBeTriggeredOnlyByPlayer, shouldBlockWhileInBossFight, controlHintText, damage |
-| Npcs | point | json (optional: isFacingRight, shouldShowDuring{Dawn,Day,Dusk,Night}) |
+| Npcs | point | json (optional: isFacingRight, spawnCondition, shouldShowDuring{Dawn,Day,Dusk,Night}, routineBeginHour + routineEndHour + routineCondition: the hours that replace shouldShowDuring* while the condition holds) |
 | Chest | point | items |
 | AnimatedObjects | point | textureResDir, framesName, frameInterval (optional: flipped, zOrder) |
 | LightSources, Player | point | |
