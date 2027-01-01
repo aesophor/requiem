@@ -14,23 +14,31 @@ Needs python3 and Pillow. All the art, masks and recipes live in Resources/, thi
   paperdoll.py dump <c> <anim>/<n> [--labels]                     a frame as text, with coordinates
   paperdoll.py new <c> <item> --slot armor | --like other_item    a first recipe for an item (ramp of its icon)
   paperdoll.py init <c>                                           a first config.json for a new character
+  paperdoll.py repack <c>                     a new spritesheet.png and .plist from the frame folders, as a grid of whole
+                                              frames: needed where a trimmed sheet would cut off hats, capes and weapons
 
 Files of a character, in Texture/character/<c>/paperdoll/src/ (<anim> is without the "<c>_" prefix):
   config.json              palette: "#rrggbb": [letter, class], and the list of hand-checked "trusted" animations,
                            weaponLength (of the baked weapon from the side); optional: shin (height of the boots),
                            skull (rows from the top of the hair to the face), face (skin pixels of a whole face),
-                           outline, underclothes (colours of the naked body)
+                           outline, underclothes (colours of the naked body),
+                           dark (20): pixels below this brightness are outline or black cloth; 0 = there is no outline,
+                           ops: overrides for every frame, smooth: false, flash (0.45), weaponMin (6), learnWeapon: see
+                           segment, templates: see find_templates, torsoHalf (5), headHeight (14)
+  items/<item>.json        what is different on this character: laid over the recipe of the item, see load_recipe
   overrides/<anim>.json    {"<n>": [op, ...]}, applied in order after the heuristics, so segment never loses them;
                            "*" holds ops for all frames of the animation, applied first
-  anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}, "torso": {...}}}, replaces the detected values key by key
+  anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}, "torso": {...}, "cape": {...}}}, replaces the detected values key by key
                            "glow" in it makes the frame a glowing copy of another one, see Glow
   masks/<anim>/<n>.png     output of segment and input of build (indexed, index = position in LABELS)
 
 An op is {"to": label, <area>, <filters>} or {"copy": "<anim>/<n>", "dx": 0, "dy": 0}.
   area:    "poly": [[x,y],...] | "rect": [x0,y0,x1,y1] | "px": [[x,y],...] | "rows": {"y": [x0,x1, x0,x1...]}
            | "flood": [x,y] (the connected pixels with the same label) | nothing (the whole frame). Inclusive.
+           | "bottom": [a, b] the rows that are a to b px above the lowest pixel of the figure (without fx, weapon)
+           | "head": [x0,y0,x1,y1] a rect measured from the top of the head (see templates), x towards the face
   filters: "from": [labels], "colors": "letters of the palette"
-  "paint": "#rrggbb" | "" instead of "to" alone: says what is BEHIND the weapon there (with "to" as its region;
+  "paint": "#rrggbb[aa]" | "" | "fx" (the nearest effect pixel, for a weapon that lies on a glow) instead of "to" alone: says what is BEHIND the weapon there (with "to" as its region;
            "" = nothing), for places where the automatic filling is wrong.
 """
 import argparse
@@ -216,12 +224,14 @@ def patch(fr, x, y, r):
 
 
 def heuristic(fr, exemplars):
-    """First guess. Classes of the palette: outline black cape cloth trim edge hair skin blade light fx."""
+    """First guess. Classes of the palette: outline black cape cloth trim edge hair skin blade light fx. The name of a
+    region (body armor gauntlets boots weapon) is a class too: such a colour always belongs to that region."""
+    conf = fr.char.config
     px, lab = fr.px, {}
     cls = {q: fr.cls(q) for q in px}
     opaque = [q for q in px if cls[q] != 'fx']
     # A frame that is mostly unknown colours is a flash or a silhouette.
-    if not opaque or sum(cls[q] in ('other', 'light') for q in opaque) > 0.45 * len(opaque) \
+    if not opaque or sum(cls[q] in ('other', 'light') for q in opaque) > conf.get('flash', 0.45) * len(opaque) \
             or ({'trim', 'cape'} & set(fr.char.cls.values())
                 and not any(c in ('trim', 'cape') for c in cls.values())):
         return {q: FX for q in px}
@@ -236,9 +246,11 @@ def heuristic(fr, exemplars):
             lab[q] = CAPE
         elif c == 'trim':
             lab[q] = ARMOR
+        elif c in LABELS:
+            lab[q] = LABELS.index(c)
     # Lone blade-coloured pixels are not a weapon.
     for comp in components([q for q in lab if lab[q] == WEAPON]):
-        if len(comp) < 6:
+        if len(comp) < conf.get('weaponMin', 6):
             for q in comp:
                 del lab[q]
     weapon = {q for q in lab if lab[q] == WEAPON}
@@ -291,13 +303,14 @@ def heuristic(fr, exemplars):
                     if n >= need and n >= 0.8 * total:
                         best = l
                         break
-            if best not in (None, WEAPON, FX):
+            if best not in (None, WEAPON, FX) or best == WEAPON and conf.get('learnWeapon'):
                 lab[q] = best
+        weapon |= {q for q in solid if lab.get(q) == WEAPON}
 
     # Everything else (the blacks) goes to the nearest known region, walking over black pixels.
     dist, todo = {}, deque()
     order = {BODY: 0, GAUNTLETS: 1, BOOTS: 2, ARMOR: 3, CAPE: 4}
-    for q in sorted((q for q in solid if q in lab), key=lambda q: (order.get(lab[q], 9), q[1], q[0])):
+    for q in sorted((q for q in solid if q in lab and q not in weapon), key=lambda q: (order.get(lab[q], 9), q[1], q[0])):
         dist[q] = 0
         todo.append(q)
     for comp_pass in (0, 1):
@@ -308,7 +321,7 @@ def heuristic(fr, exemplars):
                 if q in px and q not in lab and q not in weapon:
                     lab[q] = lab[(x, y)]
                     todo.append(q)
-        todo.extend(q for q in solid if q in lab)
+        todo.extend(q for q in solid if q in lab and q not in weapon)
     for q in px:
         lab.setdefault(q, FX)
     return lab
@@ -316,6 +329,8 @@ def heuristic(fr, exemplars):
 
 def smooth(fr, lab):
     """Gives small bits inside the cape to the cape, and removes single stray pixels of a region."""
+    if not fr.char.config.get('smooth', True):
+        return
     for l in (ARMOR, BOOTS, BODY):
         for comp in components([q for q in lab if lab[q] == l], N4):
             if len(comp) > 45 or any(fr.cls(q) in ('trim', 'hair', 'skin') for q in comp):
@@ -362,6 +377,16 @@ def op_area(op, fr, lab):
         xs, ys = [p[0] for p in op['poly']], [p[1] for p in op['poly']]
         return [(x, y) for y in range(min(ys), max(ys) + 1) for x in range(min(xs), max(xs) + 1)
                 if in_poly(op['poly'], x, y)]
+    if 'bottom' in op:
+        solid = [y for (_, y), l in lab.items() if l not in (WEAPON, FX)]
+        return [(x, y) for x, y in lab if solid and op['bottom'][0] <= max(solid) - y <= op['bottom'][1]]
+    if 'head' in op:
+        head = anchors(fr, lab).get('head')
+        if not head:
+            return []
+        x0, y0, x1, y1 = op['head']
+        return [(head['top'][0] + x * head['face'], head['top'][1] + y)
+                for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
     if 'flood' in op:
         start = tuple(op['flood'])
         return next((c for c in components([q for q in lab if lab[q] == lab.get(start)], N4) if start in c), [])
@@ -369,7 +394,7 @@ def op_area(op, fr, lab):
 
 
 def apply_overrides(fr, lab, resolve):
-    for op in fr.char.overrides(fr.key):
+    for op in fr.char.config.get('ops', []) + fr.char.overrides(fr.key):
         if 'paint' in op:
             continue
         if 'copy' in op:
@@ -437,12 +462,14 @@ def find_anchors(fr, lab):
     head: top (the pixel above the middle of the skull, along the axis of the head), face (1 looks right, -1 left),
     view (front; away = turned from us, only the edge of the face is seen).
     Only by hand: "view": "back" (no face), "tilt": degrees, positive = nods forward, -90 = lies on the back,
-    "over": regions in front of the hat (default ["gauntlets"]), "hidden": true.
+    "over": regions in front of the hat (default ["gauntlets"]), "floor": no pixels below this row, "hidden": true.
     torso: only by hand, for armor with "plates": neck (top middle of the visible chest), waist (middle of the belt),
     near, far (top middle of the shoulder on the back side and on the front side of the body; only where it is seen),
     half (half of the width of the chest, 5). Or "like": "<anim>/<n>", "dx", "dy" for the same pose elsewhere.
     "plain": true gives the armor one dark tone there (an elbow behind the head, for example).
-    Without neck and waist all of the coat is calm cloth: right for small visible bits."""
+    Without neck and waist all of the coat is calm cloth: right for small visible bits.
+    cape: for capes that are drawings, see draw_cape.
+    tint: "#rrggbb": every item has only this colour in the frame, for a white flash or a silhouette."""
     out = {}
     wp = [q for q in lab if lab[q] == WEAPON]
     if wp:
@@ -486,6 +513,53 @@ def find_anchors(fr, lab):
     return out
 
 
+POINTS = ('top', 'neck', 'waist', 'near', 'far', 'at', 'hilt', 'tip')
+
+
+def find_templates(fr):
+    """Anchors by looking for a piece of a hand-checked frame, which is exact where a frame shows the same drawing of the
+    head or the chest again. In config.json:
+      "templates": [{"frame": "idle/0", "rect": [x0, y0, x1, y1], "min": 0.85,
+                     "head": {"top": [x, y], "face": 1}, "torso": {...}, "cape": {...}, "weapon": {...}}, ...]
+    The rect is searched in every frame; where at least "min" of its pixels are the same, the anchors are taken over and
+    moved along. For every kind of anchor the best template wins. "anims": ["running"] limits it to these."""
+    if hasattr(fr, 'templates'):
+        return fr.templates
+    best = {}
+    for t in fr.char.config.get('templates', []):
+        if 'anims' in t and fr.key[0] not in t['anims']:
+            continue
+        name = t['frame']
+        cache = fr.char.__dict__.setdefault('_templates', {})
+        if name not in cache:
+            a, n = name.rsplit('/', 1)
+            cache[name] = Frame(fr.char, (a, int(n))).px
+        x0, y0, x1, y1 = t['rect']
+        piece = {q: c for q, c in cache[name].items() if x0 <= q[0] <= x1 and y0 <= q[1] <= y1}
+        if not piece:
+            sys.exit(f'{fr.char.src}/config.json: the rect of the template {name} is empty')
+        count = Counter(piece.values())
+        places, where = Counter(), {}
+        for q, c in fr.px.items():
+            where.setdefault(c, []).append(q)
+        # Only the places where some of the rare colours fit are worth a look.
+        for q in sorted(piece, key=lambda q: (count[piece[q]], q))[:12]:
+            places.update({(x - q[0], y - q[1]) for x, y in where.get(piece[q], [])})
+        score, shift = 0, None
+        for dx, dy in sorted(places):
+            same = sum(fr.px.get((x + dx, y + dy)) == c for (x, y), c in piece.items()) / len(piece)
+            if same > score:
+                score, shift = same, (dx, dy)
+        if shift is None or score < t.get('min', 0.85):
+            continue
+        for kind in ('weapon', 'head', 'torso', 'cape'):
+            if kind in t and score > best.get(kind, (0,))[0]:
+                best[kind] = score, {k: [v[0] + shift[0], v[1] + shift[1]] if k in POINTS else v
+                                     for k, v in t[kind].items()}
+    fr.templates = {k: v for k, (_, v) in best.items()}
+    return fr.templates
+
+
 def same_torso(char, v):
     """The places of another frame's torso, moved by dx, dy; keys next to "like" replace those."""
     a, n = v['like'].rsplit('/', 1)
@@ -500,12 +574,16 @@ def same_torso(char, v):
 
 def anchors(fr, lab):
     out = find_anchors(fr, lab)
+    for k, v in find_templates(fr).items():
+        out[k] = {**out.get(k, {}), **v}
     for k, v in fr.char.overrides(fr.key, 'anchors').items():
         if k == 'torso' and v and 'like' in v:
             v = same_torso(fr.char, v)
         if k == 'glow':
             continue
-        if v is None:
+        if k == 'tint':
+            out[k] = v
+        elif v is None:
             out.pop(k, None)
         else:
             out[k] = {**out.get(k, {}), **v}
@@ -517,11 +595,16 @@ def anchors(fr, lab):
 class Glow:
     """A frame that shows another frame (the shape) with a glow around it, faded to white, as a white silhouette or as
     an empty outline. Its gear is drawn as in the shape, in the same tone, and the glow goes around what is really worn.
-    In the anchors of the frame: "glow": {"shape": number of a frame of the same animation (gives the masks and anchors),
+    In the anchors of the frame: "glow": {"shape": number of a frame of the same animation, or "<anim>/<n>"; it gives the
+      masks and anchors. "own" = the frame itself without its fx pixels, for a frame that has a glow of its own and no
+      copy without it: label the glow as fx. Such a frame can be the shape of other frames too,
       "rings": ["#rrggbbaa", ...]     colours of the 1 px rings around the shape, from the inside to the outside
       "weapon": [x0, y0, x1, y1]      the part of the glow that changes with the weapon; the headgear has the rest
+      "to": "#rrggbb"                 the colour of the silhouette, white if it is left out
       "fade": 0..1                    how far the colours go to white; 1 = a silhouette
-      "hollow": true                  only the rings are painted}
+      "hollow": true                  only the rings are painted,
+      "strict": true                  drops painted glow pixels far from the new gear (a leftover of the old weapon),
+                                      and keeps glow that is painted on the edge of the weapon when that is "baked"}
     Layers can only add pixels. So the painted glow is not in base.png but in the default weapon and headgear (back
     layers), and every weapon and headgear item brings its own."""
 
@@ -529,6 +612,7 @@ class Glow:
         self.px, self.lab, self.ulab, self.shape = fr.px, lab, ulab, conf['shape']
         self.colors = [rgba(c) for c in conf['rings']]
         self.zone, self.fade, self.hollow = conf['weapon'], conf.get('fade', 0), conf.get('hollow', False)
+        self.to, self.strict = rgb(conf.get('to', '#ffffff')), conf.get('strict', False)
         self.plain = self.hollow or self.fade >= 1
         self.painted = self.rings(set(lab))
 
@@ -547,7 +631,7 @@ class Glow:
     def tone(self, pts):
         if self.hollow:
             return {}
-        return {q: tuple(int(v + (255 - v) * self.fade) for v in c[:3]) + (c[3],) for q, c in pts.items()}
+        return {q: tuple(int(v + (w - v) * self.fade) for v, w in zip(c, self.to)) + (c[3],) for q, c in pts.items()}
 
     def original(self, pts):
         """Body and default clothes: as painted, and in the same tone where the baked weapon was in front."""
@@ -562,10 +646,15 @@ class Glow:
         """The glow that comes with an item whose visible pixels are pts."""
         solid = (set(self.ulab) if slot == 'weapon' else set(self.lab)) | set(pts)
         new, out = self.rings(solid), {}
+        n = len(self.colors)
+        close = {(x + i, y + j) for x, y in solid for i in range(-n, n + 1) for j in range(-n, n + 1)}
         for q in (set(new) | set(self.px) | set(self.lab)) - solid:
             if self.mine(slot, q):
                 same = q not in self.lab and new.get(q) == self.painted.get(q)
                 c = self.px.get(q) if same else new.get(q)
+                # A painted bit of glow that the rings don't explain belongs to the old weapon if nothing is near it now.
+                if same and self.strict and q not in new and q not in close:
+                    c = None
             else:
                 # The other piece has the painted glow here.
                 free = q not in self.px or q in self.lab and not self.hollow
@@ -615,8 +704,12 @@ def unarmed(fr, lab, anch):
             for q in op_area(op, fr, lab):
                 if lab.get(q) != WEAPON:
                     continue
-                if op['paint']:
-                    px[q], ulab[q] = rgb(op['paint']) + (255,), LABELS.index(op['to'])
+                if op['paint'] == 'fx':
+                    near = min((math.dist(q, p), p) for p in lab if lab[p] == FX) if FX in lab.values() else None
+                    if near:
+                        px[q], ulab[q] = fr.px[near[1]], FX
+                elif op['paint']:
+                    px[q], ulab[q] = rgba(op['paint']), LABELS.index(op['to'])
                 else:
                     px.pop(q, None)
                     ulab.pop(q, None)
@@ -690,7 +783,7 @@ def repaint_torso(px, pts, edge, conf, head):
     return out
 
 
-def paint_plates(fr, px, pts, edge, conf, torso, face):
+def paint_plates(fr, px, pts, edge, conf, torso, face, mapping=None):
     """Armor as small drawings that are laid on the coat and cut to its shape, at places that are set by hand for every
     pose (see "torso" in find_anchors), so it has real forms and does not flicker. conf:
       "colors": {"A": "#rrggbb", ...}
@@ -701,11 +794,15 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
       "sleeve", "skirt": [fill, fold, trim]   colour letters for the rest above and below the belt: they go by what is
                            painted there (black, lighter cloth, coloured trim), so the painted folds stay
       "scrap": "C"         colour of cut-off bits that are smaller than "scrapBelow" (12) pixels
-      "touch": [op, ...]   (optional) last corrections by hand for single frames, see touch_up"""
+      "touch": [op, ...]   (optional) last corrections by hand for single frames, see touch_up
+      "keep": true         (optional) the rest is the painted coat in the colours of "map" instead of sleeve, skirt and
+                           scrap; "." in the drawings lets it show through"""
+    keep = conf.get('keep')
     colors = {k: rgb(v) for k, v in conf['colors'].items()}
     inner = {q for q in pts if q not in edge}
-    sleeve, skirt = conf['sleeve'], conf['skirt']
-    tone = {q: 2 if fr.char.cls.get(px[q][:3]) == 'trim' else 0 if luminance(px[q]) < 20 else 1 for q in inner}
+    sleeve, skirt = conf.get('sleeve'), conf.get('skirt')
+    tone = {q: 2 if fr.char.cls.get(px[q][:3]) == 'trim' else 0 if luminance(px[q]) < fr.char.config.get('dark', 20) else 1
+            for q in inner}
     # Folds of one or two pixels are only noise in a plain colour.
     for t in (1, 2):
         for comp in components([q for q in tone if tone[q] == t]):
@@ -713,12 +810,12 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
                 tone.update(dict.fromkeys(comp, 0))
 
     def cloth(q, tones):
-        return tones[tone[q]]
+        return mapping.get(px[q][:3], px[q][:3]) if keep else tones[tone[q]]
 
     neck, waist = torso.get('neck'), torso.get('waist')
     out = {}
     if neck and waist:
-        rows, half = conf['chest'], torso.get('half', 5)
+        rows, half = conf['chest'], torso.get('half', fr.char.config.get('torsoHalf', 5))
         nx, ny = neck
         dx, dy = waist[0] - nx, waist[1] - ny
         steep = abs(dy) >= abs(dx)
@@ -735,13 +832,14 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
             elif i > n:
                 out[(x, y)] = cloth((x, y), skirt)
             elif i < 0:
-                out[(x, y)] = conf['scrap']
+                out[(x, y)] = cloth((x, y), sleeve) if keep else conf['scrap']
             else:
                 r = len(rows) - 1 if i == n else min(max(i, 0) * (len(rows) - 1) // n, len(rows) - 2)
-                out[(x, y)] = rows[r][min(max(mid + math.floor(off * mid / half + 0.5), 0), 2 * mid)]
+                ch = rows[r][min(max(mid + math.floor(off * mid / half + 0.5), 0), 2 * mid)]
+                out[(x, y)] = cloth((x, y), sleeve) if ch == '.' else ch
     else:
         out = {q: cloth(q, sleeve) for q in inner}
-    for comp in components(inner, N4):
+    for comp in components(inner, N4) if not keep else []:
         if torso.get('plain') or len(comp) < conf.get('scrapBelow', 12):
             out.update(dict.fromkeys(comp, conf['scrap']))
     caps = {'near': [], 'far': []}
@@ -758,7 +856,7 @@ def paint_plates(fr, px, pts, edge, conf, torso, face):
     for op in conf.get('touch', []):
         if fr.key in touch_frames(op):
             touch_up(fr, out, op, caps)
-    return {q: colors[ch] for q, ch in out.items()}
+    return {q: colors[ch] if isinstance(ch, str) else ch for q, ch in out.items()}
 
 
 def touch_frames(op):
@@ -805,7 +903,7 @@ def recolor(fr, px, lab, label, recipe, head=None, torso=None):
       "torso": {...}         (optional, armor) the same but simpler: new shading in stripes, see repaint_torso
     A dark pixel is outline when it touches the background or another region."""
     mapping = color_map(fr.char, recipe)
-    dark = {q for q, l in lab.items() if l == label and luminance(px[q]) < 20}
+    dark = {q for q, l in lab.items() if l == label and luminance(px[q]) < fr.char.config.get('dark', 20)}
     edge = {(x, y) for (x, y) in dark if any(lab.get((x + dx, y + dy)) != label for dx, dy in N4)}
     out, specks = {}, set()
     if 'specks' in recipe:
@@ -818,17 +916,17 @@ def recolor(fr, px, lab, label, recipe, head=None, torso=None):
         pts = [q for q, l in lab.items() if l == label]
         # One black line to the next piece is enough: none here where that piece is black at the border itself.
         edge = {(x, y) for (x, y) in edge if any(
-            lab.get(n) != label and (n not in px or luminance(px[n]) >= 20)
+            lab.get(n) != label and (n not in px or luminance(px[n]) >= fr.char.config.get('dark', 20))
             for n in ((x + dx, y + dy) for dx, dy in N4))}
         out = {q: rgb(recipe['outline']) if 'outline' in recipe else px[q][:3] for q in edge}
         face = head.get('face', 1) if head else 1
         if head and 'armor' in head.get('over', []):
             # This shoulder covers a part of the head, and of a helm: the line between them belongs to the armor.
             edge |= {(x, y) for x, y in pts if any(lab.get((x + dx, y + dy)) == BODY and y + dy <= y
-                                                   and y < head['top'][1] + 14 for dx, dy in N4)}
+                                                   and y < head['top'][1] + fr.char.config.get('headHeight', 14) for dx, dy in N4)}
             out.update(dict.fromkeys(edge, rgb(recipe.get('outline', '#000000'))))
         if 'plates' in recipe:
-            out.update(paint_plates(fr, px, pts, edge, recipe['plates'], torso or {}, face))
+            out.update(paint_plates(fr, px, pts, edge, recipe['plates'], torso or {}, face, mapping))
         else:
             out.update(repaint_torso(px, pts, edge, recipe['torso'], head))
         return {q: c + (px[q][3],) for q, c in out.items()}
@@ -864,7 +962,7 @@ def draw_weapon(anch, recipe, full):
     baked weapon when that is foreshortened (full = its length from the side). recipe:
       "length", "grip": length beyond the guard and below it, "bands": colours across the blade or shaft, upper side
       first, "point": length of the tapered tip, "outline", "guard": {"half", "color", "light"},
-      "gripColors", "head": {"at", "offset", "rows": [...], "colors": {...}}  sprite-like axe head: a row per pixel
+      "gripColors", "outline": "none" is possible too, "head": {"at", "offset", "rows": [...], "colors": {...}}  sprite-like axe head: a row per pixel
       along the shaft (towards the tip), characters going outwards from the shaft. "small": {"below": 0.6, "at",
       "offset", "rows"} in it is the head for frames where the weapon is foreshortened below that scale."""
     hx, hy = anch['hilt']
@@ -924,6 +1022,8 @@ def draw_weapon(anch, recipe, full):
                 r, c = math.floor(t + 0.5), math.floor(s + 0.5)
                 if 0 <= r < len(rows) and 0 <= c < len(rows[r]) and rows[r][c] in colors:
                     out[(x, y)] = colors[rows[r][c]]
+    if recipe['outline'] == 'none':
+        return {q: c + (255,) for q, c in out.items()}
     line = rgb(recipe['outline'])
     for x, y in list(out):
         for dx, dy in N4:
@@ -1029,6 +1129,58 @@ def draw_headgear(anch, recipe):
     return out
 
 
+def draw_cape(anch, recipe, layer):
+    """A cape as small hand-made drawings, for characters that have none (or want more than a recolour of their own).
+    recipe: "colors": {...}, "back": {"<pose>": {"at": [x, y], "rows": [...]}, ...} is drawn behind the body, and
+    "front": {"<pose>": ...} (optional; collar, clasp, the cape of a figure seen from behind) in front of it. The drawings
+    look right. "at" = the place in rows that lies on the anchor. A pose that only one of the two has is fine. The names
+    of the poses are free. Made for wind and steps: several poses that differ in the lower half, one per frame or two.
+    anchors, "cape": {"at": [x, y]    the shoulder or nape where the cape hangs; needed
+                      "pose": "hang"  default "hang"
+                      "face": 1       default as the head
+                      "lean": 0.2     every row below "at" goes this many px further to the back (rows above: front)
+                      "tilt": 0       degrees like the head, for lying and falling figures
+                      "floor": 54     no pixels below this row
+                      "over": [...]   regions in front of the "front" drawing (default ["gauntlets"])
+                      "drop": {area}  this part of the character's own piece is not drawn with a cape of this kind
+                      "hidden": true}
+    The recolouring keys count for the character's own piece; "own": false leaves that away."""
+    pose = anch.get('pose', 'hang')
+    poses = recipe.get(layer, {})
+    if pose not in poses:
+        if pose not in recipe.get('back', {}) and pose not in recipe.get('front', {}):
+            sys.exit(f'the anchors use the cape pose "{pose}", which the recipe does not have')
+        return {}
+    rows, at = poses[pose]['rows'], poses[pose]['at']
+    tilt, lean, face = anch.get('tilt', 0), anch.get('lean', 0), anch.get('face', 1)
+    if tilt:
+        rows, at = pick_view({'rows': rows, 'at': at}, 'front', tilt)
+    out = {}
+    for j, row in enumerate(rows):
+        shift = math.floor(lean * (j - at[1]) + 0.5)
+        for i, ch in enumerate(row):
+            q = (anch['at'][0] + (i - at[0] - shift) * face, anch['at'][1] + j - at[1])
+            if ch in recipe['colors'] and q[1] <= anch.get('floor', 9999):
+                out[q] = rgb(recipe['colors'][ch]) + (255,)
+    return out
+
+
+def patches(recipe, key, layer):
+    """"patches": [{"frames": ["idle/0-3"], "at": [x, y], "rows": [...], "layer": "back"}, ...] in any recipe: pixels by
+    hand for single frames, with the letters of "colors" ("." = leave it, "x" = take the pixel of this item away unless
+    "colors" has an x). "layer" is "front" if it is left out. They may lie outside of the region of the slot."""
+    out = {}
+    for op in recipe.get('patches', []):
+        if op.get('layer', 'front') == layer and key in touch_frames(op):
+            for j, row in enumerate(op['rows']):
+                for i, ch in enumerate(row):
+                    if ch in recipe['colors']:
+                        out[(op['at'][0] + i, op['at'][1] + j)] = rgb(recipe['colors'][ch]) + (255,)
+                    elif ch == 'x':
+                        out[(op['at'][0] + i, op['at'][1] + j)] = None
+    return out
+
+
 def check_recipe(path, r):
     def bad(text):
         sys.exit(f'{path}: {text}')
@@ -1053,8 +1205,19 @@ def check_recipe(path, r):
 
     if r.get('slot') not in FRONT_ORDER:
         bad(f'"slot" must be one of {", ".join(FRONT_ORDER)}')
+    if r.get('default'):
+        return
+    for k in ('back', 'front'):
+        for name, d in r.get(k, {}).items():
+            if 'colors' not in r:
+                bad('"colors" is missing')
+            drawing(d, f'{k} {name}: ')
+    for d in r.get('patches', []):
+        if not d.get('frames') or 'colors' not in r:
+            bad('patches: every entry needs "frames", and the recipe needs "colors"')
+        drawing({**d, 'rows': [row.replace('x', '.') for row in d.get('rows', [])]}, 'patches: ')
     for k in ('map', 'fill', 'shade', 'light', 'outline', 'bands', 'gripColors', 'colors'):
-        if k in r:
+        if k in r and not (k == 'outline' and r[k] == 'none'):
             colours(r[k], k)
     for k in ('tones', 'belt', 'shoulders'):
         if k in r.get('torso', {}):
@@ -1069,13 +1232,13 @@ def check_recipe(path, r):
     if 'plates' in r:
         k = r['plates']
         for name in ('colors', 'chest', 'shoulder', 'sleeve', 'skirt', 'scrap'):
-            if name not in k or r['slot'] != 'armor':
+            if name not in k and not (k.get('keep') and name in ('sleeve', 'skirt', 'scrap')) or r['slot'] != 'armor':
                 bad(f'"plates" is only for armor and needs "{name}"')
         colours(k['colors'], 'plates.colors')
         if len({len(row) for row in k['chest']}) != 1 or len(k['chest'][0]) % 2 == 0:
             bad('plates.chest: every row needs the same odd length')
         for name in ('chest', 'sleeve', 'skirt', 'scrap'):
-            unknown = set(''.join(k[name])) - set(k['colors'])
+            unknown = set(''.join(k.get(name, ''))) - set(k['colors']) - set('.' if k.get('keep') else '')
             if unknown:
                 bad(f'plates.{name} uses {"".join(sorted(unknown))!r}, which "colors" does not have')
         for op in k.get('touch', []):
@@ -1105,13 +1268,34 @@ def check_recipe(path, r):
                 bad(f'"{k}" is missing')
 
 
+def merge(recipe, more):
+    """Keys of more replace those of the recipe. null removes a key, and "+key": {...} only adds to what is there."""
+    out = dict(recipe)
+    for k, v in more.items():
+        if k.startswith('+'):
+            old = out.get(k[1:])
+            out[k[1:]] = old + v if isinstance(v, list) and isinstance(old, list) else \
+                merge(old, v) if isinstance(v, dict) and isinstance(old, dict) else v
+        elif v is None:
+            out.pop(k, None)
+        else:
+            out[k] = v
+    return out
+
+
 def load_recipe(name, char):
+    """The recipe of an item as it is for this character. On top of Texture/item/equipment/<item>/paperdoll.json come its
+    "characters": {"<c>": {...}} and then Texture/character/<c>/paperdoll/src/items/<item>.json, see merge().
+    {"default": true} in there: the item looks like the piece that the character has on anyway, so it gets no layer."""
     path = name if name.endswith('.json') else os.path.join(ITEMS, name, 'paperdoll.json')
     r = load_json(path)
     if r is None:
         sys.exit(f'no recipe: {path}')
     # A recipe may have different values for one character.
-    r = {**r, **r.get('characters', {}).get(char.name, {})}
+    r = merge(r, r.get('characters', {}).get(char.name, {}))
+    own = os.path.join(char.src, 'items', (os.path.basename(name)[:-5] if name.endswith('.json') else name) + '.json')
+    if os.path.exists(own) and not os.path.samefile(own, path):
+        path, r = own, merge(r, load_json(own))
     check_recipe(path, r)
     return r
 
@@ -1143,11 +1327,14 @@ def item_layers(char, recipe, work, lost=None):
     front, back = Image.new('RGBA', char.sheet.size), Image.new('RGBA', char.sheet.size)
     fp, bp = front.load(), back.load()
     slot, full = recipe['slot'], char.config.get('weaponLength', 32)
+    if recipe.get('default'):
+        return front, back
+    drawn = 'back' in recipe or 'front' in recipe
     for key, (fr, lab, anch, px, ulab) in work.items():
         pts, under = {}, {}
         glow = anch.get('glow')
         own = recipe.get('anchors', {})
-        own = own.get(f'{key[0]}/{key[1]}') or (own.get(f'{key[0]}/{glow.shape}') if glow else None) or {}
+        own = own.get(f'{key[0]}/{key[1]}') or (own.get(glow.shape if '/' in str(glow.shape) else f'{key[0]}/{glow.shape}') if glow else None) or {}
         if slot == 'weapon':
             w = anch.get('weapon')
             if not w:
@@ -1180,13 +1367,43 @@ def item_layers(char, recipe, work, lost=None):
                 continue
             # Hands in front of the face stay in front of the hat.
             hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
-            pts = {q: c for q, c in draw_headgear(h, recipe).items() if ulab.get(q) not in hide}
+            pts = {q: c for q, c in draw_headgear(h, recipe).items()
+                   if ulab.get(q) not in hide and q[1] <= h.get('floor', 9999)}
         else:
-            pts = {} if glow and glow.plain else recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'),
-                                                                  anch.get('torso'))
+            pts = {} if glow and glow.plain or not recipe.get('own', True) else \
+                recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'), anch.get('torso'))
+            c = {**anch.get('cape', {}), **own} if slot == 'cape' and drawn else {}
+            if c.get('at') and not c.get('hidden'):
+                c.setdefault('face', anch.get('head', {}).get('face', 1))
+                if 'drop' in c:
+                    for q in op_area(c['drop'], fr, ulab):
+                        pts.pop(q, None)
+                hide = {LABELS.index(l) for l in c.get('over', ['gauntlets'])}
+                pts.update((q, v) for q, v in draw_cape(c, recipe, 'front').items() if ulab.get(q) not in hide)
+                under = draw_cape(c, recipe, 'back')
+        for two, layer in (pts, 'front'), (under, 'back'):
+            for q, v in patches(recipe, key, layer).items():
+                if v:
+                    two[q] = v
+                else:
+                    two.pop(q, None)
+        if 'tint' in anch:
+            pts, under = ({q: rgb(anch['tint']) + (c[3],) for q, c in two.items()} for two in (pts, under))
         if glow:
             rim = glow.around(slot, {**pts, **under}) if slot in ('weapon', 'headgear') else {}
+            if under and slot == 'cape':
+                body = set(lab) | set(under) | set(pts)
+                rim = {q: c for q, c in glow.rings(body).items() if q not in glow.painted}
+            if under and slot == 'cape':
+                # The painted ring would show as a line between the body and the cape.
+                pts = {**{q: c for q, c in under.items() if q in glow.painted}, **pts}
             pts, under = glow.tone(pts), {**rim, **glow.tone(under)}
+            if glow.strict and slot == 'weapon' and recipe.get('baked'):
+                # Where the glow of this frame is painted on the edge of the weapon itself, it stays.
+                edge = {q: glow.px.get(q) for q in lab if lab[q] == WEAPON
+                        and (glow.hollow or q not in glow.px or glow.px[q] in glow.colors)}
+                pts = {q: c for q, c in pts.items() if q not in edge}
+                under.update((q, c) for q, c in edge.items() if c)
         n = put(char, fp, key, pts) + put(char, bp, key, under)
         if n and lost is not None:
             lost[key] += n
@@ -1204,7 +1421,14 @@ def prepare(char, frames=None):
             sys.exit(f'{char.mask_path(key)} is missing: run segment first')
         lab = load_mask(fr)
         anch = anchors(fr, lab)
-        return (fr, lab, anch) + unarmed(fr, lab, anch)
+        px, ulab = unarmed(fr, lab, anch)
+        if is_own(key):
+            lab, ulab = ({q: l for q, l in d.items() if l != FX} for d in (lab, ulab))
+            px = {q: c for q, c in px.items() if q in ulab}
+        return fr, lab, anch, px, ulab
+
+    def is_own(key):
+        return (char.overrides(key, 'anchors') or {}).get('glow', {}).get('shape') == 'own'
 
     work, shapes = {}, {}
     for key in frames or char.frames:
@@ -1212,9 +1436,10 @@ def prepare(char, frames=None):
         if 'glow' not in own:
             work[key] = look(key)
             continue
-        shape = (key[0], own['glow']['shape'])
-        if shape not in char.cuts or 'glow' in char.overrides(shape, 'anchors'):
-            sys.exit(f'{key[0]}/{key[1]}: the shape of the glow must be a frame without a glow')
+        a, _, n = str(own['glow']['shape']).rpartition('/')
+        shape = key if is_own(key) else (a or key[0], int(n))
+        if shape not in char.cuts or 'glow' in char.overrides(shape, 'anchors') and not is_own(shape):
+            sys.exit(f'{key[0]}/{key[1]}: the shape of the glow must be a frame without a glow, or with the shape "own"')
         if shape not in shapes:
             shapes[shape] = look(shape)
         fr, lab, anch, px, ulab = shapes[shape]
@@ -1344,6 +1569,10 @@ def verify(char):
             if layer and layer.size != char.sheet.size:
                 error(f'{path}: size {layer.size}, expected {char.sheet.size}')
             built.append(layer)
+        if recipe.get('default'):
+            if any(built):
+                error(f'{item}: looks like the default piece of {char.name}, but there is a layer: run build --items {item}')
+            continue
         if not any(built):
             error(f'{item}: no layer for {char.name}: run build --items {item}')
             continue
@@ -1352,11 +1581,13 @@ def verify(char):
             if (old.tobytes() if old else None) != (new.tobytes() if new.getbbox() else None):
                 error(f'{item}: {char.name}{suffix}.png is out of date: run build --items {item}')
         # Colours of the slot that the recipe forgot: they stay as the character's own piece has them.
-        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots') and not {'torso', 'plates'} & set(recipe):
+        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots') and not {'torso', 'plates'} & set(recipe) \
+                and recipe.get('own', True):
             known, holes, where = color_map(char, recipe), Counter(), {}
             for key, (fr, lab, anch, px, ulab) in work.items():
                 for q, l in ulab.items():
-                    if l == LABELS.index(recipe['slot']) and luminance(px[q]) >= 20 and px[q][:3] not in known:
+                    if l == LABELS.index(recipe['slot']) and luminance(px[q]) >= char.config.get('dark', 20) \
+                            and px[q][:3] not in known:
                         name = char.letter.get(px[q][:3]) or '#%02x%02x%02x' % px[q][:3]
                         holes[name] += 1
                         where.setdefault(name, f'{key[0]}/{key[1]} {q}')
@@ -1402,9 +1633,84 @@ def review(char, items, frames, zoom, out, pairs, work=None):
     pieces = {s: (own[s], own.get(s + '_back')) for s in FRONT_ORDER}
     for item in items:
         recipe = load_recipe(item, char)
+        if recipe.get('default'):
+            continue
         pieces[recipe['slot']] = item_layers(char, recipe, work)
     looks = composite(char.sheet.size, own['base'], pieces)
     contact(char, frames, [char.sheet, looks] if pairs else [looks], zoom, out, titles=('+'.join(os.path.basename(n) for n in items),))
+
+
+def repack(name):
+    """Writes the spritesheet of a character again: whole upright frames in a grid, with the names, the order and the
+    format that the plist had. The frames come from the folders <name>_<anim>/<n>.png and have to look exactly like those in
+    the sheet, so the game shows the same as before at the same place."""
+    d = os.path.join(ROOT, 'character', name)
+    paths = [os.path.join(d, 'spritesheet' + e) for e in ('.png', '.plist')]
+    with open(paths[1], 'rb') as f:
+        plist = plistlib.load(f)
+    sheet, frames = Image.open(paths[0]).convert('RGBA'), {}
+
+    def clean(img):
+        # The colour of a transparent pixel doesn't matter.
+        return Image.composite(img, Image.new('RGBA', img.size), img.getchannel('A').point(lambda v: 255 if v else 0))
+
+    for key, v in plist['frames'].items():
+        path = os.path.join(d, key)
+        if not os.path.exists(path):
+            sys.exit(f'{path} is missing')
+        frames[key] = clean(Image.open(path).convert('RGBA'))
+        if clean(Cut(v).take(sheet)).tobytes() != frames[key].tobytes():
+            sys.exit(f'{key}: the picture in the folder is not the one in the sheet. Nothing was changed')
+    sizes = {i.size for i in frames.values()}
+    if len(sizes) != 1:
+        sys.exit(f'the frames have different sizes: {sorted(sizes)}')
+    (w, h), n = sizes.pop(), len(frames)
+    # 1 px of space between the frames; about as wide as it is high.
+    cols = min(range(1, n + 1), key=lambda c: (max(c * (w + 1) + 1, -(-n // c) * (h + 1) + 1), c))
+    size = cols * (w + 1) + 1, -(-n // cols) * (h + 1) + 1
+    out, lines = Image.new('RGBA', size), []
+    order = {key: i for i, key in enumerate(sorted(frames, key=lambda k: (k.rsplit('/', 1)[0], int(k.rsplit('/', 1)[1][:-4]))))}
+    for key, img in frames.items():
+        x, y = 1 + order[key] % cols * (w + 1), 1 + order[key] // cols * (h + 1)
+        out.paste(img, (x, y))
+        lines += [f'<key>{key}</key>', '<dict>', '    <key>aliases</key>', '    <array/>']
+        for k, v in (('spriteOffset', '{0,0}'), ('spriteSize', f'{{{w},{h}}}'), ('spriteSourceSize', f'{{{w},{h}}}'),
+                     ('textureRect', f'{{{{{x},{y}}},{{{w},{h}}}}}')):
+            lines += [f'    <key>{k}</key>', f'    <string>{v}</string>']
+        lines += ['    <key>textureRotated</key>', '    <false/>', '</dict>']
+    text = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>frames</key>
+        <dict>
+''' + ''.join(f'            {t}\n' for t in lines) + f'''        </dict>
+        <key>metadata</key>
+        <dict>
+            <key>format</key>
+            <integer>3</integer>
+            <key>pixelFormat</key>
+            <string>RGBA8888</string>
+            <key>premultiplyAlpha</key>
+            <false/>
+            <key>realTextureFileName</key>
+            <string>spritesheet.png</string>
+            <key>size</key>
+            <string>{{{size[0]},{size[1]}}}</string>
+            <key>textureFileName</key>
+            <string>spritesheet.png</string>
+        </dict>
+    </dict>
+</plist>
+'''
+    check = plistlib.loads(text.encode())
+    for key, v in check['frames'].items():
+        if Cut(v).take(out).tobytes() != frames[key].tobytes():
+            sys.exit(f'{key}: went wrong, nothing was changed')
+    out.save(paths[0], optimize=True)
+    with open(paths[1], 'w') as f:
+        f.write(text)
+    print(f'wrote {paths[0]} {size}, {n} frames of {w}x{h}, all the same as before')
 
 
 def init(name):
@@ -1502,7 +1808,8 @@ def dump(char, name, labels):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=['segment', 'anchors', 'build', 'verify', 'sheet', 'masks', 'dump', 'init', 'new'])
+    ap.add_argument('command', choices=['segment', 'anchors', 'build', 'verify', 'sheet', 'masks', 'dump', 'init', 'new',
+                                        'repack'])
     ap.add_argument('character', nargs='?')
     ap.add_argument('frame', nargs='?')
     ap.add_argument('--items')
@@ -1526,6 +1833,9 @@ def main():
         ap.error('which character?')
     if a.command == 'init':
         init(a.character)
+        return 0
+    if a.command == 'repack':
+        repack(a.character)
         return 0
     char = Character(a.character)
     frames = char.select(a.anims)

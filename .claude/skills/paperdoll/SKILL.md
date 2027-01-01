@@ -10,9 +10,10 @@ spritesheet (`Source/character/Paperdoll.cc`). `tools/paperdoll.py` (python3 + P
 and recipes. Everything but the tool is in the private `Resources` submodule.
 
 ```
-Texture/character/<c>/spritesheet.png, .plist    the original art. Never changed by this.
+Texture/character/<c>/spritesheet.png, .plist    the original art. Only `repack` may write it.
 Texture/character/<c>/paperdoll/                 OUTPUT: base.png, <slot>.png, <slot>_back.png
 Texture/character/<c>/paperdoll/src/             config.json, overrides/, anchors/ (by hand), masks/ (output)
+Texture/character/<c>/paperdoll/src/items/<item>.json   changes to a recipe for this character only (by hand)
 Texture/item/equipment/<item>/paperdoll.json     the recipe (by hand)
 Texture/item/equipment/<item>/paperdoll/<c>.png  OUTPUT, and <c>_back.png for the part behind the body
 ```
@@ -99,12 +100,12 @@ every key.
   from us), `back`, and a tilt such as `front@20` if the automatic one is not good enough.
 - Layers can only add pixels. Headgear must be big enough to cover the hair it should hide.
 
-Extras for one character go in `"characters": {"<c>": {...}}`, for one frame in `"anchors": {"<anim>/<n>": {...}}`.
+Extras for one character go in its item file (see "Another character"), for one frame in `"anchors": {"<anim>/<n>": {...}}`.
 
 ## Fix a character, or add one
 
-1. New character: `init <c>` writes `src/config.json` with every colour. Give each one its class (see `heuristic`),
-   set `weaponLength`, `shin`, `skull` and `face`. The guesses fit a longhaired hero in a coat: expect more handwork.
+1. New character: read "Another character" below, then `init <c>` writes `src/config.json` with every colour. Give each
+   one its class (see `heuristic`), set `weaponLength`, `shin`, `skull` and `face`.
 2. `segment <c> --anims <a>` writes the masks. Look at `masks <c> -o m.png --anims <a>`.
 3. Correct them in `src/overrides/<anim>.json`, run `segment` again, and repeat:
    `{"3": [{"to": "boots", "from": ["body"], "rect": [50, 70, 60, 84]}]}`. Get one idle, one running and one attack
@@ -136,15 +137,56 @@ Extras for one character go in `"characters": {"<c>": {...}}`, for one frame in 
      `shape` = the frame that it copies (masks, hat and weapon come from there), `rings` = colours of the 1 px glow from
      the inside out, `weapon` = the rect where the glow belongs to the weapon (the headgear carries the rest), `fade` =
      how white it is (1 = silhouette), `"hollow": true` = only the rings. The glow then goes around what is worn.
+     `"shape": "own"` = the frame itself without its `fx` pixels, if there is no copy without the glow. `"strict": true` drops
+     bits of the old weapon's glow. A baked weapon that lies on a glow: `{"paint": "fx", "to": "fx", "rect": [...]}`
+     in the overrides.
 5. `build <c>`, `verify <c>`, and `sheet --all-items` over all animations.
 
-A sheet with trimmed frames works, but pixels outside of the trimmed frame are lost (`build` tells how many): long
-weapons and tall hats need an untrimmed sheet.
+## Another character (NPC)
+
+Worked examples: `Resources/Texture/character/*/paperdoll/src/`. Start from the one that is built most alike.
+
+1. **Trimmed sheet** (frames in the .plist are smaller than their source size): run `repack <c>` first. It writes an
+   untrimmed sheet from the frame folders, and only if every frame stays the same. Else hats, capes and long weapons are
+   cut off at the trimmed edge (`build` tells how many pixels). Keep a copy of the old sheet.
+2. **config.json.** No black outlines: `"dark": 0`. A colour that is always one piece may have the region as its class:
+   `"#61330b": ["b", "boots"]`. Rules for every frame go in `"ops"`, with areas `"bottom": [a, b]` (rows above the
+   feet) and `"head": [x0, y0, x1, y1]` (from the top of the head). Same head drawing in most frames: `"templates"`
+   finds it and sets the head, torso and cape anchors. Also `"smooth": false`, `"flash": 2`, `"torsoHalf"`.
+3. **Items.** `src/items/<item>.json` is laid over the shared recipe: a key replaces, `null` removes, `"+key"` adds to it.
+   - `{"default": true}`: he wears this already. No layer, the original sheet is drawn.
+   - The letters in `map` are those of his own config, so write a new `map`, and `null` for `fill`, `shade`, `specks`.
+   - Draw `rows` for hats at the size of his head. Without outlines in his art, use `"outline": "none"` for weapons.
+   - `"+plates": {"keep": true, "chest": [...]}` lays the drawings over the recolour.
+4. **Something he doesn't have** (a cape) is a drawing for each pose, behind (`back`) or in front of him (`front`):
+
+```json
+{"map": null, "fill": null, "shade": null, "specks": null, "colors": {"r": "#8a0d33", "R": "#ed053e"},
+ "back": {"hang0": {"at": [3, 0], "rows": [".Rrr", "Rrrr"]}}, "front": {"behind0": {"at": [1, 0], "rows": ["RrR"]}}}
+```
+
+   Every frame names its pose in the anchors: `"cape": {"at": [44, 21], "pose": "hang0", "lean": 0.1, "floor": 52}`, with
+   `drop` = an area of his own piece that goes away (a scarf's tail), `over` = regions in front of it. Make 3 or 4
+   phases for idle and for running, one or two for the rest.
+5. `"patches": [{"frames": ["killed/1"], "at": [42, 16], "rows": [".A", "x."]}]` corrects single pixels of any item
+   (`.` leaves, `x` removes). A white flash frame: `"tint": "#f1f1f1"` in its anchors. A lying head: `"tilt": 90, "floor": 52`.
+6. `build`, `verify`, `tools/check_data.py`. All characters that share the texture get the paperdoll together.
+
+**What an NPC wears**: `"defaultEquipment": ["Data/item/equipment/<item>.json"]` in `Data/character/<npc>.json`. If all of it is
+`default` for the texture, he looks exactly as before. To try things in the test game:
+
+```
+cmd equip Data/character/<npc>.json Data/item/equipment/iron_helm.json
+cmd unequip Data/character/<npc>.json HEADGEAR
+dump look.json          # party / npcs: look.slots, look.layers, look.drawn = paperdoll or spritesheet
+```
+
+He must be on the map or in the party. Look at him in both directions, idle, running, attacking, hit and killed.
 
 ## Rules
 
 - Never edit `masks/` or any output png by hand: the next `segment` or `build` overwrites them.
-- Never change the original spritesheet. `base` + the default pieces must equal it pixel by pixel (`verify`).
+- Never change the original spritesheet (but for `repack`). `base` + the default pieces must equal it pixel by pixel (`verify`).
 - Run `build` and `verify` after every change of masks, anchors or recipes. Check for `verify` notes about colours that
   a recipe does not recolour.
 - Few shades, dark outlines, no gradients, and no region that flickers between neighbouring frames.
