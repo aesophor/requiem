@@ -5,6 +5,7 @@
 #   tools/playtest.sh build
 #       Build the current source and Resources into build-test/. It never touches build/,
 #       which has the player's own copy and saves. The first time takes several minutes.
+#       Files that were deleted from Resources are deleted from the test build, too.
 #   tools/playtest.sh start <workdir> [none|<save file>]
 #       Copy the test build to <workdir>/requiem.app, launch the copy and print its PID.
 #       The game saves to quicksave.vgs inside of the launched app, so neither the build
@@ -30,6 +31,22 @@ die() {
   exit 1
 }
 
+# Xcode copies the folders of Resources into the app, but never deletes a file there.
+remove_stale_resources() {
+  local src="$REPO/Resources" dst="$TEST_BUILD/bin/requiem/Debug/requiem.app/Contents/Resources" dir file count=0
+  for dir in "$src"/*/; do
+    dir="$(basename "$dir")"
+    [ -d "$dst/$dir" ] || continue
+    while IFS= read -r file; do
+      [ -e "$src/$file" ] && continue
+      command rm -f "$dst/$file" && count=$((count + 1))
+    done < <(cd "$dst" && find "$dir" -type f ! -name "*.vgs" ! -name "*.log")
+    # The game counts animations by their folders.
+    find "$dst/$dir" -mindepth 1 -type d -empty -delete
+  done
+  echo "playtest: removed $count files that are no longer in Resources"
+}
+
 build() {
   local cmake log="$TEST_BUILD/build.log"
   cmake="$(command -v cmake || echo /opt/homebrew/bin/cmake)"
@@ -40,6 +57,7 @@ build() {
       grep -E "error:|Error" "$log" | head -n 20 >&2
       die "the build has failed, see $log"
     }
+  remove_stale_resources
   echo "$TEST_BUILD/bin/requiem/Debug/requiem.app"
 }
 

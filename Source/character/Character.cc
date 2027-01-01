@@ -91,10 +91,13 @@ bool Character::showOnMap(float x, float y) {
 }
 
 bool Character::removeFromMap() {
+  SpriteBatchNode* bodySpritesheet = _bodySpritesheet;
   if (!StaticActor::removeFromMap()) {
     return false;
   }
 
+  // The batch node retains the texture of the look, so let go of both.
+  _node->removeChild(bodySpritesheet, /*cleanup=*/true);
   _look.reset();
 
   if (!_isKilled) {

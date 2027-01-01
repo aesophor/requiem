@@ -248,4 +248,7 @@ He must be on the map or in the party. Look at him in both directions, idle, run
 - Few shades, dark outlines, no gradients, and no region that flickers between neighbouring frames.
 - Judge by looking: `sheet --pairs` with loud items at zoom 5 or more, then play-test in the background. Look at each item
   alone, and at armor without the cape: the cape hides missing back plates.
+- A deleted layer stays inside of every app that is already built, and is still drawn. So after deleting one, or making an item
+  `default` for a character: `tools/playtest.sh build` cleans the test build, but in the user's copy (`build/`) the
+  stale file must be removed by hand, or its resources copied anew.
 - Art, masks and recipes belong in `Resources`, never in the public repo.
