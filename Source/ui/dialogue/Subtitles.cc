@@ -8,6 +8,7 @@
 #include "Assets.h"
 #include "scene/GameScene.h"
 #include "scene/SceneManager.h"
+#include "ui/Colorscheme.h"
 #include "util/AxUtil.h"
 #include "util/ds/Algorithm.h"
 
@@ -20,8 +21,7 @@ namespace requiem {
 namespace {
 
 constexpr auto kShowCharInterval = .03f;
-constexpr auto kLetterboxHeight = 50;
-constexpr auto kSubtitlesY = 26;
+constexpr auto kUpperLetterboxHeight = 50;
 constexpr auto kNextSubtitleIconGap = 12;
 constexpr auto kNextSubtitleIconFloatingSpeed = 5.0f;
 constexpr auto kNextSubtitleIconFloatingDisplacement = 1.5f;
@@ -33,28 +33,43 @@ string getSpeakerOf(const string& line) {
   return i != string::npos && i <= kMaxSpeakerLength && line.front() != '(' ? line.substr(0, i) : "";
 }
 
+// The lower letterbox is as tall as a dialogue menu with one option.
+float getLowerLetterboxHeight() {
+  return DialogueMenu::getHeight(/*numRows=*/2);
+}
+
 }  // namespace
+
+Subtitles::Subtitle::Subtitle(const string& text)
+    : text{text},
+      speaker{getSpeakerOf(text)},
+      line{speaker.empty() ? text : text.substr(speaker.size() + 2)} {}
 
 Subtitles::Subtitles()
     : _layer{Layer::create()},
+      _speakerLabel{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)},
       _label{Label::createWithTTF("", string{kRegularFont}, kRegularFontSize)},
       _nextSubtitleIcon{ui::ImageView::create(string{kDialogueTriangle})},
       _upperLetterbox{ui::ImageView::create(string{kShade})},
       _lowerLetterbox{ui::ImageView::create(string{kShade})} {
   auto winSize = Director::getInstance()->getWinSize();
   _label->setAnchorPoint({0, .5f});
-  _label->setPosition(winSize.width / 2, kSubtitlesY);
   _label->getFontAtlas()->setAliasTexParameters();
+
+  _speakerLabel->setAnchorPoint({0, 1});
+  _speakerLabel->setTextColor(colorscheme::kGrey);
+  _speakerLabel->getFontAtlas()->setAliasTexParameters();
 
   _upperLetterbox->setAnchorPoint({0, 0});
   _upperLetterbox->setPositionY(winSize.height);
   _upperLetterbox->setScaleX(winSize.width);
-  _upperLetterbox->setScaleY(kLetterboxHeight);
+  _upperLetterbox->setScaleY(kUpperLetterboxHeight);
 
   _lowerLetterbox->setAnchorPoint({0, 0});
-  _lowerLetterbox->setPositionY(-kLetterboxHeight);
+  _lowerLetterbox->setPositionY(-getLowerLetterboxHeight());
   _lowerLetterbox->setScaleX(winSize.width);
-  _lowerLetterbox->setScaleY(kLetterboxHeight);
+  _lowerLetterbox->setScaleY(getLowerLetterboxHeight());
+  _lowerLetterbox->setOpacity(DialogueMenu::kBgOpacity);
 
   _nextSubtitleIcon->setVisible(false);
   _nextSubtitleIcon->setRotation(90);  // the triangle in the image points to the right
@@ -62,6 +77,7 @@ Subtitles::Subtitles()
 
   _layer->addChild(_upperLetterbox);
   _layer->addChild(_lowerLetterbox);
+  _layer->addChild(_speakerLabel);
   _layer->addChild(_label);
   _layer->addChild(_nextSubtitleIcon);
   _layer->setVisible(false);
@@ -71,16 +87,16 @@ void Subtitles::update(const float delta) {
   updateVisibility();
   updateNextSubtitleIcon(delta);
 
-  if (!_layer->isVisible() || _label->getString().size()  == _currentSubtitle.text.size()) {
+  if (!_layer->isVisible() || _label->getString().size()  == _currentSubtitle.line.size()) {
     return;
   }
 
   if (_timer >= kShowCharInterval) {
     int nextCharIdx = static_cast<int>(_label->getString().size());
-    _label->setString(string{_label->getString()} + _currentSubtitle.text.at(nextCharIdx));
+    _label->setString(string{_label->getString()} + _currentSubtitle.line.at(nextCharIdx));
     _timer = 0;
   }
-  if (_label->getString().size() == _currentSubtitle.text.size()) {
+  if (_label->getString().size() == _currentSubtitle.line.size()) {
     showNextSubtitleIcon();
   }
   _timer += delta;
@@ -92,7 +108,7 @@ void Subtitles::handleInput() {
     return;
   }
 
-  if (_label->getString().size()  != _currentSubtitle.text.size()) {
+  if (_label->getString().size()  != _currentSubtitle.line.size()) {
     finishCurrentSubtitle();
   } else {
     showNextSubtitle();
@@ -121,9 +137,9 @@ void Subtitles::beginSubtitles() {
   updateVisibility();
   _isTransitioning = true;
   _layer->setVisible(true);
-  _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, -kLetterboxHeight}));
+  _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, -kUpperLetterboxHeight}));
   _lowerLetterbox->runAction(Sequence::createWithTwoActions(
-    MoveBy::create(kLetterboxTransitionDuration, {0, kLetterboxHeight}),
+    MoveBy::create(kLetterboxTransitionDuration, {0, getLowerLetterboxHeight()}),
     CallFunc::create([this]() {
       _isTransitioning = false;
       showNextSubtitle();
@@ -138,9 +154,9 @@ void Subtitles::endSubtitles() {
 
   _nextSubtitleIcon->setVisible(false);
   _isTransitioning = true;
-  _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, kLetterboxHeight}));
+  _upperLetterbox->runAction(MoveBy::create(kLetterboxTransitionDuration, {0, kUpperLetterboxHeight}));
   _lowerLetterbox->runAction(Sequence::createWithTwoActions(
-    MoveBy::create(kLetterboxTransitionDuration, {0, -kLetterboxHeight}),
+    MoveBy::create(kLetterboxTransitionDuration, {0, -getLowerLetterboxHeight()}),
     CallFunc::create([this]() {
       _isOngoing = false;
       _isTransitioning = false;
@@ -172,12 +188,13 @@ void Subtitles::reset() {
   _upperLetterbox->stopAllActions();
   _lowerLetterbox->stopAllActions();
   _upperLetterbox->setPositionY(Director::getInstance()->getWinSize().height);
-  _lowerLetterbox->setPositionY(-kLetterboxHeight);
+  _lowerLetterbox->setPositionY(-getLowerLetterboxHeight());
   _layer->setVisible(false);
 
   _subtitleQueue = {};
-  _currentSubtitle.text.clear();
+  _currentSubtitle = Subtitle{""};
   _label->setString("");
+  _speakerLabel->setString("");
   _nextSubtitleIcon->setVisible(false);
   _isOngoing = false;
   _isTransitioning = false;
@@ -188,7 +205,7 @@ void Subtitles::finishCurrentSubtitle() {
     return;
   }
 
-  _label->setString(_currentSubtitle.text);
+  _label->setString(_currentSubtitle.line);
   showNextSubtitleIcon();
 }
 
@@ -239,19 +256,28 @@ void Subtitles::showNextSubtitle() {
   if (!_subtitleQueue.empty()) {
     _currentSubtitle = _subtitleQueue.front();
     _subtitleQueue.pop();
-    if (const string speaker = getSpeakerOf(_currentSubtitle.text); !speaker.empty()) {
-      _speaker = speaker;
+    if (!_currentSubtitle.speaker.empty()) {
+      _speaker = _currentSubtitle.speaker;
     }
     // The whole line is centered, and its letters stay where they appear.
-    _label->setString(_currentSubtitle.text);
+    _label->setString(_currentSubtitle.line);
     _label->setPositionX(std::round((Director::getInstance()->getWinSize().width - _label->getContentSize().width) / 2));
+
+    // Just like in the dialogue menu, the speaker is above the line.
+    const bool hasSpeaker = !_currentSubtitle.speaker.empty();
+    const float textHeight = _label->getLineHeight();
+    const float firstRowY = DialogueMenu::getFirstRowY(hasSpeaker ? 2 : 1, textHeight);
+    _speakerLabel->setString(_currentSubtitle.speaker);
+    _speakerLabel->setPosition(_label->getPositionX(), firstRowY);
+    _label->setPositionY(firstRowY - (hasSpeaker ? DialogueListView::kItemGapHeight : 0) - textHeight / 2);
     _label->setString("");
     _timer = 0;
     return;
   }
 
-  _currentSubtitle.text.clear();
+  _currentSubtitle = Subtitle{""};
   _label->setString("");
+  _speakerLabel->setString("");
 
   // If all subtitles has been displayed, show DialogueMenu if possible.
   auto dialogueMgr = SceneManager::the().getCurrentScene<GameScene>()->getDialogueManager();

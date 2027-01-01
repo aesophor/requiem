@@ -21,9 +21,7 @@ namespace requiem {
 
 namespace {
 
-// The menu replaces the lower letterbox, see Subtitles::update(). It grows with the number of
-// options, so it lets the characters behind it shine through.
-constexpr uint8_t kBgOpacity = 190;
+// The menu replaces the lower letterbox, see Subtitles::update(). It grows with the number of options.
 constexpr float kMinHeight = 50.0f;  // without the control hints
 constexpr float kControlHintsHeight = 24.0f;  // they have their own row below the options
 constexpr float kPaddingY = 6.0f;
@@ -59,18 +57,26 @@ void DialogueMenu::updatePosition() {
   constexpr float kRowHeight = DialogueListView::kItemGapHeight;
   const bool hasTitle = !_title->getString().empty();
   const int numRows = _dialogueListView->getVisibleItemCount() + (hasTitle ? 1 : 0);
-  const float height = std::max(kMinHeight, numRows * kRowHeight + kPaddingY * 2);
-  _background->setScaleY(kControlHintsHeight + height);
+  _background->setScaleY(getHeight(numRows));
 
-  // Center the rows vertically above the control hints. Labels are positioned by their top-left corners.
-  const float firstRowCenterY = kControlHintsHeight + (height + (numRows - 1) * kRowHeight) / 2;
-  const float firstRowY = std::floor(firstRowCenterY + _dialogueListView->getTextHeight() / 2 + kTextOffsetY);
+  // Labels are positioned by their top-left corners.
+  const float firstRowY = getFirstRowY(numRows, _dialogueListView->getTextHeight());
   const float firstOptionY = firstRowY - (hasTitle ? kRowHeight : 0);
 
   _dialogueListView->updatePosition();
   const Vec2 textPosition = _dialogueListView->getTextPosition();
   _dialogueListView->getLayout()->setPositionY(firstOptionY - textPosition.y);
   _title->setPosition(_dialogueListView->getLayout()->getPositionX() + textPosition.x, firstRowY);
+}
+
+float DialogueMenu::getHeight(const int numRows) {
+  return kControlHintsHeight + std::max(kMinHeight, numRows * DialogueListView::kItemGapHeight + kPaddingY * 2);
+}
+
+float DialogueMenu::getFirstRowY(const int numRows, const float textHeight) {
+  // Center the rows vertically above the control hints.
+  const float centerY = (kControlHintsHeight + getHeight(numRows) + (numRows - 1) * DialogueListView::kItemGapHeight) / 2;
+  return std::floor(centerY + textHeight / 2 + kTextOffsetY);
 }
 
 void DialogueMenu::updateControlHints() {

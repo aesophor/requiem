@@ -36,6 +36,13 @@ class DialogueMenu final : public Controllable {
   ax::Layer* getLayer() const { return _layer; }
   DialogueListView* getDialogueListView() const { return _dialogueListView.get(); }
 
+  // The subtitles look like this menu, so that one can turn into the other without a jump.
+  static float getHeight(const int numRows);
+  // The y of the upper edge of the text in the first row, including the title.
+  static float getFirstRowY(const int numRows, const float textHeight);
+
+  static constexpr uint8_t kBgOpacity = 190;  // the characters behind it shine through
+
  private:
   ax::Layer* _layer{};
 

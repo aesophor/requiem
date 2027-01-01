@@ -44,11 +44,14 @@ class Subtitles : public Controllable {
   void updateVisibility();
 
   struct Subtitle {
-    explicit Subtitle(const std::string& text) : text(text) {}
-    std::string text;
+    explicit Subtitle(const std::string& text);
+    std::string text;     // e.g. "Joanna: Hey."
+    std::string speaker;  // e.g. "Joanna". Empty if this is a description
+    std::string line;     // e.g. "Hey."
   };
 
   ax::Layer* _layer;
+  ax::Label* _speakerLabel;
   ax::Label* _label;
   ax::ui::ImageView* _nextSubtitleIcon;
   ax::ui::ImageView* _upperLetterbox;
