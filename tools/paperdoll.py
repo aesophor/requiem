@@ -22,7 +22,7 @@ Files of a character, in Texture/character/<c>/paperdoll/src/ (<anim> is without
                            outline, underclothes (colours of the naked body)
   overrides/<anim>.json    {"<n>": [op, ...]}, applied in order after the heuristics, so segment never loses them;
                            "*" holds ops for all frames of the animation, applied first
-  anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}}}, replaces the detected values key by key
+  anchors/<anim>.json      {"<n>": {"weapon": {...}, "head": {...}, "torso": {...}}}, replaces the detected values key by key
                            "glow" in it makes the frame a glowing copy of another one, see Glow
   masks/<anim>/<n>.png     output of segment and input of build (indexed, index = position in LABELS)
 
@@ -437,7 +437,12 @@ def find_anchors(fr, lab):
     head: top (the pixel above the middle of the skull, along the axis of the head), face (1 looks right, -1 left),
     view (front; away = turned from us, only the edge of the face is seen).
     Only by hand: "view": "back" (no face), "tilt": degrees, positive = nods forward, -90 = lies on the back,
-    "over": regions in front of the hat (default ["gauntlets"]), "hidden": true."""
+    "over": regions in front of the hat (default ["gauntlets"]), "hidden": true.
+    torso: only by hand, for armor with "plates": neck (top middle of the visible chest), waist (middle of the belt),
+    near, far (top middle of the shoulder on the back side and on the front side of the body; only where it is seen),
+    half (half of the width of the chest, 5). Or "like": "<anim>/<n>", "dx", "dy" for the same pose elsewhere.
+    "plain": true gives the armor one dark tone there (an elbow behind the head, for example).
+    Without neck and waist all of the coat is calm cloth: right for small visible bits."""
     out = {}
     wp = [q for q in lab if lab[q] == WEAPON]
     if wp:
@@ -481,9 +486,23 @@ def find_anchors(fr, lab):
     return out
 
 
+def same_torso(char, v):
+    """The places of another frame's torso, moved by dx, dy; keys next to "like" replace those."""
+    a, n = v['like'].rsplit('/', 1)
+    other = char.overrides((a, int(n)), 'anchors').get('torso') or {}
+    if 'like' in other:
+        other = same_torso(char, other)
+    dx, dy = v.get('dx', 0), v.get('dy', 0)
+    out = {k: [p[0] + dx, p[1] + dy] if isinstance(p, list) else p for k, p in other.items()}
+    out.update((k, p) for k, p in v.items() if k not in ('like', 'dx', 'dy'))
+    return out
+
+
 def anchors(fr, lab):
     out = find_anchors(fr, lab)
     for k, v in fr.char.overrides(fr.key, 'anchors').items():
+        if k == 'torso' and v and 'like' in v:
+            v = same_torso(fr.char, v)
         if k == 'glow':
             continue
         if v is None:
@@ -671,7 +690,72 @@ def repaint_torso(px, pts, edge, conf, head):
     return out
 
 
-def recolor(fr, px, lab, label, recipe, head=None):
+def paint_plates(fr, px, pts, edge, conf, torso, face):
+    """Armor as small drawings that are laid on the coat and cut to its shape, at places that are set by hand for every
+    pose (see "torso" in find_anchors), so it has real forms and does not flicker. conf:
+      "colors": {"A": "#rrggbb", ...}
+      "chest": [rows]      from the neck to the waist, 11 wide, drawn looking right. It is stretched to the length of the
+                           torso, squeezed to its width and leans with it. The last row is the belt
+      "shoulder": [rows]   a cap, drawn for the shoulder that is further back in the picture, centred on "near" / "far";
+      "shoulderFar": [rows]  (optional) the one for the "far" shoulder
+      "sleeve", "skirt": [fill, fold, trim]   colour letters for the rest above and below the belt: they go by what is
+                           painted there (black, lighter cloth, coloured trim), so the painted folds stay
+      "scrap": "C"         colour of cut-off bits that are smaller than "scrapBelow" (12) pixels"""
+    colors = {k: rgb(v) for k, v in conf['colors'].items()}
+    inner = {q for q in pts if q not in edge}
+    sleeve, skirt = conf['sleeve'], conf['skirt']
+    tone = {q: 2 if fr.char.cls.get(px[q][:3]) == 'trim' else 0 if luminance(px[q]) < 20 else 1 for q in inner}
+    # Folds of one or two pixels are only noise in a plain colour.
+    for t in (1, 2):
+        for comp in components([q for q in tone if tone[q] == t]):
+            if len(comp) < 3:
+                tone.update(dict.fromkeys(comp, 0))
+
+    def cloth(q, tones):
+        return tones[tone[q]]
+
+    neck, waist = torso.get('neck'), torso.get('waist')
+    out = {}
+    if neck and waist:
+        rows, half = conf['chest'], torso.get('half', 5)
+        nx, ny = neck
+        dx, dy = waist[0] - nx, waist[1] - ny
+        steep = abs(dy) >= abs(dx)
+        n = max(abs(dy if steep else dx), 1)
+        sign = (1 if dy > 0 else -1) if steep else (-1 if dx > 0 else 1)
+        mid = len(rows[0]) // 2
+        for x, y in inner:
+            i = ((y - ny) if steep else (x - nx)) * (1 if (dy if steep else dx) > 0 else -1)
+            t = i / n
+            off = x - math.floor(nx + dx * t + 0.5) if steep else y - math.floor(ny + dy * t + 0.5)
+            off *= sign * face
+            if abs(off) > half and i <= n:
+                out[(x, y)] = cloth((x, y), sleeve)
+            elif i > n:
+                out[(x, y)] = cloth((x, y), skirt)
+            elif i < 0:
+                out[(x, y)] = conf['scrap']
+            else:
+                r = len(rows) - 1 if i == n else min(max(i, 0) * (len(rows) - 1) // n, len(rows) - 2)
+                out[(x, y)] = rows[r][min(max(mid + math.floor(off * mid / half + 0.5), 0), 2 * mid)]
+    else:
+        out = {q: cloth(q, sleeve) for q in inner}
+    for comp in components(inner, N4):
+        if torso.get('plain') or len(comp) < conf.get('scrapBelow', 12):
+            out.update(dict.fromkeys(comp, conf['scrap']))
+    for name in ('near', 'far'):
+        if name in torso:
+            cap = conf.get('shoulderFar', conf['shoulder']) if name == 'far' else conf['shoulder']
+            x0, y0 = torso[name][0] - len(cap[0]) // 2 * face, torso[name][1]
+            for j, row in enumerate(cap):
+                for i, ch in enumerate(row):
+                    q = (x0 + i * face, y0 + j)
+                    if ch in colors and q in inner:
+                        out[q] = ch
+    return {q: colors[ch] for q, ch in out.items()}
+
+
+def recolor(fr, px, lab, label, recipe, head=None, torso=None):
     """Ramp recolour. recipe:
       "map": {"<letters of the palette>" or "#rrggbb": "#rrggbb", ...}   direct replacements
       "fill": "#rrggbb"      the black inside of the piece; its outline stays black
@@ -681,7 +765,9 @@ def recolor(fr, px, lab, label, recipe, head=None):
       "specks": {"colors": "gy", "below": 4, "to": "#rrggbb"}   (optional) small loose spots of these
                              palette letters, fewer pixels than that, get another colour; "loose": 16 in it does the
                              same for every colour of a piece of the region that is cut off and smaller than that
-      "torso": {...}         (optional, armor) new shading, see repaint_torso. "outline" still counts, the rest does not
+      "plates": {...}        (optional, armor) small drawings on the coat, see paint_plates. "outline" still counts, the
+                             rest does not
+      "torso": {...}         (optional, armor) the same but simpler: new shading in stripes, see repaint_torso
     A dark pixel is outline when it touches the background or another region."""
     mapping = color_map(fr.char, recipe)
     dark = {q for q, l in lab.items() if l == label and luminance(px[q]) < 20}
@@ -693,14 +779,23 @@ def recolor(fr, px, lab, label, recipe, head=None):
         specks = {q for comp in components(bright) if len(comp) < k['below'] for q in comp}
         specks |= {q for comp in components([q for q, l in lab.items() if l == label], N4)
                    if len(comp) < k.get('loose', 0) for q in comp}
-    if 'torso' in recipe:
+    if 'torso' in recipe or 'plates' in recipe:
         pts = [q for q, l in lab.items() if l == label]
         # One black line to the next piece is enough: none here where that piece is black at the border itself.
         edge = {(x, y) for (x, y) in edge if any(
             lab.get(n) != label and (n not in px or luminance(px[n]) >= 20)
             for n in ((x + dx, y + dy) for dx, dy in N4))}
         out = {q: rgb(recipe['outline']) if 'outline' in recipe else px[q][:3] for q in edge}
-        out.update(repaint_torso(px, pts, edge, recipe['torso'], head))
+        face = head.get('face', 1) if head else 1
+        if head and 'armor' in head.get('over', []):
+            # This shoulder covers a part of the head, and of a helm: the line between them belongs to the armor.
+            edge |= {(x, y) for x, y in pts if any(lab.get((x + dx, y + dy)) == BODY and y + dy <= y
+                                                   and y < head['top'][1] + 14 for dx, dy in N4)}
+            out.update(dict.fromkeys(edge, rgb(recipe.get('outline', '#000000'))))
+        if 'plates' in recipe:
+            out.update(paint_plates(fr, px, pts, edge, recipe['plates'], torso or {}, face))
+        else:
+            out.update(repaint_torso(px, pts, edge, recipe['torso'], head))
         return {q: c + (px[q][3],) for q, c in out.items()}
     for q, l in lab.items():
         if l != label:
@@ -936,6 +1031,18 @@ def check_recipe(path, r):
             if k not in r['specks']:
                 bad(f'specks: "{k}" is missing')
         colours(r['specks']['to'], 'specks.to')
+    if 'plates' in r:
+        k = r['plates']
+        for name in ('colors', 'chest', 'shoulder', 'sleeve', 'skirt', 'scrap'):
+            if name not in k or r['slot'] != 'armor':
+                bad(f'"plates" is only for armor and needs "{name}"')
+        colours(k['colors'], 'plates.colors')
+        if len({len(row) for row in k['chest']}) != 1 or len(k['chest'][0]) % 2 == 0:
+            bad('plates.chest: every row needs the same odd length')
+        for name in ('chest', 'sleeve', 'skirt', 'scrap'):
+            unknown = set(''.join(k[name])) - set(k['colors'])
+            if unknown:
+                bad(f'plates.{name} uses {"".join(sorted(unknown))!r}, which "colors" does not have')
     if 'torso' in r and ('tones' not in r['torso'] or r['slot'] != 'armor'):
         bad('"torso" is only for armor and needs "tones"')
     if r['slot'] == 'headgear':
@@ -1029,7 +1136,8 @@ def item_layers(char, recipe, work, lost=None):
             hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
             pts = {q: c for q, c in draw_headgear(h, recipe).items() if ulab.get(q) not in hide}
         else:
-            pts = {} if glow and glow.plain else recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'))
+            pts = {} if glow and glow.plain else recolor(fr, px, ulab, LABELS.index(slot), recipe, anch.get('head'),
+                                                                  anch.get('torso'))
         if glow:
             rim = glow.around(slot, {**pts, **under}) if slot in ('weapon', 'headgear') else {}
             pts, under = glow.tone(pts), {**rim, **glow.tone(under)}
@@ -1198,7 +1306,7 @@ def verify(char):
             if (old.tobytes() if old else None) != (new.tobytes() if new.getbbox() else None):
                 error(f'{item}: {char.name}{suffix}.png is out of date: run build --items {item}')
         # Colours of the slot that the recipe forgot: they stay as the character's own piece has them.
-        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots') and 'torso' not in recipe:
+        if recipe['slot'] in ('armor', 'cape', 'gauntlets', 'boots') and not {'torso', 'plates'} & set(recipe):
             known, holes, where = color_map(char, recipe), Counter(), {}
             for key, (fr, lab, anch, px, ulab) in work.items():
                 for q, l in ulab.items():

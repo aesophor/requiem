@@ -50,15 +50,23 @@ every key.
 - The outline stays black unless there is an `outline`.
 - `"specks": {"colors": "gy", "below": 4, "loose": 16, "to": "#6a0a2a"}` calms stray bright pixels: spots of these
   palette letters with fewer than `below` pixels, and cut-off bits of the region with fewer than `loose` pixels.
-- Armor can have `torso` instead of all that. It gives the coat new, calm shading in every pose, where a recolour of the
-  painted folds and laces is too noisy:
+- **Body armor uses `plates` instead of all that.** A recolour of the painted folds and laces is noise, and stripes that
+  are computed from the shape of the region look filled and flicker. So the armor is a few small drawings that are laid
+  on the coat and cut to its shape, at places set by hand for every pose (`torso` in the anchors, see below):
 
 ```json
-{"slot": "armor", "torso": {"tones": ["#57505f", "#6b6375", "#4a4353", "#3b3643"],
- "belt": ["#7d4a1c", "#5a2c10"], "shoulders": ["#ffcc61", "#bc6c17"]}}
+{"slot": "armor", "plates": {
+ "colors": {"L": "#e4ecf2", "A": "#aebccb", "B": "#7f8fa3", "C": "#56647a", "D": "#3a4459", "Y": "#ffcc61"},
+ "chest": ["CBBBDDDDCCD", "BALLABCABCC", "CBAABBCBBCD", "YYYYYYYYYYY"],
+ "shoulder": [".ALA.", "ALLAB", "AAABC", "CBBCD", ".DDD."], "shoulderFar": [".AAB.", "BAABC", "BBBCC", "DCCCD"],
+ "sleeve": ["C", "B", "C"], "skirt": ["C", "D", "B"], "scrap": "C"}}
 ```
 
-  `tones`: lit side, highlight, middle, far side. `belt` (+ `beltHeight`, `beltAt`) and `shoulders` are optional.
+  `chest` goes from the neck to the belt (its last row), looks right, and has an odd width; it is stretched and leaned to
+  fit. `sleeve` and `skirt` (below the belt) are the colours for the painted black, folds and trim, so the coat-tails
+  keep the artist's folds: keep them darker than the chest. `scrap` is the colour of cut-off bits. For another armor copy
+  `iron_armor` or `leather_armor` and change the drawings; the places are shared by all armors.
+- `"torso": {"tones": [...], "belt": [...], "shoulders": [...]}` is the older, simpler way (stripes).
 
 **Weapons** are drawn from the hand to the tip in every frame, lengths in pixels:
 
@@ -97,14 +105,20 @@ Extras for one character go in `"characters": {"<c>": {...}}`, for one frame in 
 
 ```json
 {"2": {"weapon": {"hilt": [52, 50], "tip": [80, 34], "from": 12, "over": "all"},
-       "head": {"top": [64, 37], "face": 1, "tilt": 20, "view": "away"}}}
+       "head": {"top": [64, 37], "face": 1, "tilt": 20, "view": "away"},
+       "torso": {"neck": [65, 47], "waist": [65, 57], "near": [59, 46], "far": [70, 50], "half": 5}}}
 ```
 
    - weapon: `over` = regions in front of it (the weapon is then in front of hats and hair), or `"all"` = behind the
      whole body and behind hats; `from` = pixels from
      the hand that are out of sight; `edge: -1` turns an axe; `null` = no weapon (motion blur frames).
    - head: `tilt` in degrees, positive nods forward, `-90` lies on the back; `view` front / away / back; `over` =
-     regions in front of the hat (default the gauntlets); `hidden`.
+     regions in front of the hat (default the gauntlets); `hidden`. With the armor in `over` (a shoulder in front of the
+     head) the armor gets a black line along the head, so that the two don't melt together.
+   - torso (for armor with `plates`): `neck` = top middle of the visible chest, `waist` = middle of the belt, `half` = half
+     of the width of the chest, `near` / `far` = top middle of the shoulder on the back / front side, only where it can be
+     seen in the neighbouring frames too. `{"like": "idle/0", "dx": 0, "dy": 1}` is the same pose again. Leave it out
+     where only bits of the coat show: they become calm dark cloth. `"plain": true` = one dark tone.
    - a frame that is a glowing, faded or outlined copy of another frame needs no masks of its own:
 
 ```json
