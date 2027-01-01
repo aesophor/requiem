@@ -19,7 +19,7 @@ class GameState final {
     : _saveFilePath{saveFilePath},
       _allocator{_json.GetAllocator()} {}
 
-  void save();
+  bool save();
   // @return false, and nothing has changed, if there's no save file or it's unusable
   bool load();
 

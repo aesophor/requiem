@@ -286,7 +286,8 @@ T extract(const rapidjson::Value& obj, const std::string& key, const T& default_
 }
 
 rapidjson::Document loadFromFile(const fs::path& jsonFilePath);
-void saveToFile(const fs::path& jsonFilePath, const rapidjson::Document& json);
+// Returns false if the file can't be written. In that case the old file is left as it was.
+bool saveToFile(const fs::path& jsonFilePath, const rapidjson::Document& json);
 
 }  // namespace requiem::json_util
 

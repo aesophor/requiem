@@ -28,16 +28,34 @@ rapidjson::Document loadFromFile(const fs::path& jsonFilePath) {
   return doc;
 }
 
-void saveToFile(const fs::path& jsonFilePath, const rapidjson::Document& json) {
-  ofstream ofs(jsonFilePath);
-  if (!ofs.is_open()) {
-    VGLOG(LOG_ERR, "Failed to open json: [%s].", jsonFilePath.c_str());
-    return;
+bool saveToFile(const fs::path& jsonFilePath, const rapidjson::Document& json) {
+  // Write to a temporary file first, so that a failed write can't damage the old file.
+  fs::path tmpFilePath = jsonFilePath;
+  tmpFilePath += ".tmp";
+
+  bool isWritten = false;
+  {
+    ofstream ofs(tmpFilePath);
+    if (ofs.is_open()) {
+      rapidjson::OStreamWrapper osw(ofs);
+      rapidjson::Writer<rapidjson::OStreamWrapper> writer(osw);
+      const bool isComplete = json.Accept(writer);
+      ofs.close();
+      isWritten = isComplete && ofs.good();
+    }
   }
 
-  rapidjson::OStreamWrapper osw(ofs);
-  rapidjson::Writer<rapidjson::OStreamWrapper> writer(osw);
-  json.Accept(writer);
+  std::error_code ec;
+  if (isWritten) {
+    fs::rename(tmpFilePath, jsonFilePath, ec);
+    if (!ec) {
+      return true;
+    }
+  }
+
+  VGLOG(LOG_ERR, "Failed to write json: [%s].", jsonFilePath.c_str());
+  fs::remove(tmpFilePath, ec);
+  return false;
 }
 
 }  // namespace requiem::json_util

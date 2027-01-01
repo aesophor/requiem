@@ -38,8 +38,8 @@ bool RestManager::sleepAtHome(const bool shouldSave) {
     scene->getNotifications()->show(string_util::format("You slept well. It is day %d.",
                                                         scene->getInGameTime()->getDay()));
     if (shouldSave) {
-      GameState(GameState::kQuickSaveFilePath).save();
-      scene->getNotifications()->show("Game saved.");
+      const bool isSaved = GameState(GameState::kQuickSaveFilePath).save();
+      scene->getNotifications()->show(isSaved ? "Game saved." : "The game can't be saved.");
     }
   };
 

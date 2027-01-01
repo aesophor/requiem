@@ -137,7 +137,7 @@ bool isNpcFile(const fs::path& jsonFilePath) {
 
 }  // namespace
 
-void GameState::save() {
+bool GameState::save() {
   _json.SetObject();
 
   _json.AddMember("gameMap", serializeGameMapState(), _allocator);
@@ -154,7 +154,7 @@ void GameState::save() {
   _json.AddMember("hotkeys", serializeHotkeys(), _allocator);
 
   VGLOG(LOG_INFO, "Saving to save file [%s].", _saveFilePath.c_str());
-  json_util::saveToFile(_saveFilePath, _json);
+  return json_util::saveToFile(_saveFilePath, _json);
 }
 
 bool GameState::canLoad(const fs::path& saveFilePath) {
