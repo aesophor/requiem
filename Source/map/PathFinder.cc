@@ -108,6 +108,8 @@ constexpr int kMaxNumSubsteps = 16;
 // Extra cost (in seconds), so that walking is preferred when it's as fast.
 constexpr float kJumpPenalty = .25f;
 constexpr float kDoubleJumpPenalty = .35f;
+// Grounds that are less steep than this (5 degrees) are never one-way, see GameMap::markOneWayGrounds().
+constexpr float kMinFlatNormalY = .9962f;
 constexpr float kDropThroughPenalty = .15f;
 constexpr float kWalkOffPenalty = .05f;
 
@@ -725,7 +727,7 @@ void PathFinder::LinkBuilder::addDropThroughLinks() {
       }
 
       // It has to end up on the same surface from both ends of the takeoff
-      // tolerance, and however long the feet stay non-solid.
+      // tolerance, and however long the platforms stay non-solid.
       bool isRobust = true;
       for (const int offsetSign : {-1, 0, 1}) {
         for (int n = numNonSolidSteps - kDropThroughStepsSlack; n <= numNonSolidSteps + kDropThroughStepsSlack; n++) {
@@ -885,29 +887,28 @@ PathFinder::LinkBuilder::simulate(const Launch& launch, const float targetX) {
     velocity.y -= _ability.gravity * kTimeStep;
     const b2Vec2 delta = kTimeStep * velocity;
 
-    // Character::jumpDown() makes the feet a sensor: they pass through everything.
-    if (step < launch.numNonSolidSteps) {
-      center += delta;
-      if (shouldAvoidHazards && isTouchingHazard(center)) {
-        _linkSet.hasHazardousLinks[launch.from] = true;
-        return std::nullopt;
-      }
+    // Platforms and one-way grounds aren't solid for a while after
+    // Character::jumpDown(), everything else is.
+    const bool isDropping = step < launch.numNonSolidSteps;
+    if (isDropping) {
       for (const NearbySolid& nearby : _nearbySolids) {
-        if (!nearby.isWithinReach(center)) {
+        const Solid& solid = _pf._solids[nearby.index];
+        if (!nearby.isWithinReach(center + delta) || (solid.isGround && std::abs(solid.normal.y) > kMinFlatNormalY)) {
           continue;
         }
-        const Solid& solid = _pf._solids[nearby.index];
         float t;
-        if ((center - getClosestPoint(center, solid.a, solid.b, t)).Length() < _clearance) {
-          return std::nullopt;  // it would fall through the ground, or into a wall
+        if ((center + delta - getClosestPoint(center + delta, solid.a, solid.b, t)).Length() < _clearance) {
+          return std::nullopt;  // a wall, or stairs, which may or may not be one-way
         }
       }
-      continue;
     }
 
     // The platforms that the circle touches as the step begins. What they
     // do depends on WorldContactListener::PreSolve().
     for (const int k : _nearbyPlatforms) {
+      if (isDropping) {
+        break;
+      }
       const Rect& platform = _pf._geometry.platforms[k];
       if (center.x <= platform.min.x - kPlatformEdgeMargin || center.x >= platform.max.x + kPlatformEdgeMargin ||
           center.y - _radius >= platform.max.y + kContactSkin ||

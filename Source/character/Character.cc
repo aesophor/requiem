@@ -228,7 +228,7 @@ void Character::defineBody(b2BodyType bodyType,
   if (_body) {
     destroyBody();
   }
-  _isDroppingThroughGround = false;
+  _isDroppingDown = false;
 
   auto gmMgr = SceneManager::the().getCurrentScene<GameScene>()->getGameMapManager();
   B2BodyBuilder bodyBuilder{gmMgr->getWorld()};
@@ -911,32 +911,25 @@ void Character::jumpDown() {
     return;
   }
 
-  // Already dropping. Restarting the timer would keep the feet non-solid for
-  // longer, long enough to fall through the ground below.
+  // Already dropping. Restarting the timer would let us fall through the next
+  // platform below as well.
   if (_jumpDownCallbackId) {
     return;
   }
 
-  if (_isOnPlatform) {
-    _fixtures[FixtureType::FEET]->SetSensor(true);
-  } else {
-    // Keep the feet solid, as there may be solid ground right next to the
-    // stairs. See WorldContactListener::PreSolve().
-    if (!canLandBelowOneWayGround()) {
-      return;
-    }
-    _isDroppingThroughGround = true;
-    _body->SetLinearDamping(0);
-    _body->SetAwake(true);
+  if (!_isOnPlatform && !canLandBelowOneWayGround()) {
+    return;
   }
+
+  // Keep the feet solid: there may be ground right below the platform, or right
+  // next to the stairs. See WorldContactListener::PreSolve().
+  _isDroppingDown = true;
+  _body->SetLinearDamping(0);
+  _body->SetAwake(true);
 
   _jumpDownCallbackId = runAfter([this](const CallbackManager::CallbackId) {
     _jumpDownCallbackId = 0;
-    _isDroppingThroughGround = false;
-    // The body may have been destroyed in the meantime (killed, removed from the map).
-    if (_fixtures[FixtureType::FEET]) {
-      _fixtures[FixtureType::FEET]->SetSensor(false);
-    }
+    _isDroppingDown = false;
   }, kJumpDownDuration);
 }
 

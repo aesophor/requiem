@@ -243,8 +243,9 @@ class Character : public DynamicActor, public Importable {
   inline bool isJumping() const { return _isJumping; }
   inline bool isDoubleJumping() const { return _isDoubleJumping; }
   inline bool isOnPlatform() const { return _isOnPlatform; }
-  // Whether one-way grounds aren't solid for this character at the moment.
-  inline bool isDroppingThroughGround() const { return _isDroppingThroughGround; }
+  // Whether platforms and one-way grounds aren't solid for this character at
+  // the moment, see jumpDown(). Everything else still is.
+  inline bool isDroppingDown() const { return _isDroppingDown; }
   inline bool isDodging() const { return _isDodgingBackward || _isDodgingForward; }
   inline bool isDodgingBackward() const { return _isDodgingBackward; }
   inline bool isDodgingForward() const { return _isDodgingForward; }
@@ -482,7 +483,7 @@ class Character : public DynamicActor, public Importable {
   bool _isDoubleJumping{};
   bool _isOnPlatform{};
   bool _isOnOneWayGround{};  // and on nothing else, see GameMap::isOneWayGround()
-  bool _isDroppingThroughGround{};
+  bool _isDroppingDown{};
   bool _isGettingUpFromFalling{};
   bool _isDodgingBackward{};
   bool _isDodgingForward{};

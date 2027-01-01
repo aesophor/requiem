@@ -35,7 +35,7 @@ bool isOnTopOfOneWayGround(const b2Fixture& feetFixture, const b2Fixture& ground
   // Faster than this, the character is still rising away from the ground.
   constexpr float kMaxRisingSpeed = .3f;
 
-  if (reinterpret_cast<const Character*>(feetFixture.GetUserData().pointer)->isDroppingThroughGround()) {
+  if (reinterpret_cast<const Character*>(feetFixture.GetUserData().pointer)->isDroppingDown()) {
     return false;
   }
 
@@ -79,12 +79,10 @@ void WorldContactListener::BeginContact(b2Contact* contact) {
       b2Fixture* feetFixture = GetTargetFixture(category_bits::kFeet, fixtureA, fixtureB);
       b2Fixture* groundFixture = GetTargetFixture(category_bits::kGround, fixtureA, fixtureB);
 
-      // Bumping into the ground from below isn't landing. While dropping through
-      // a platform the feet are a sensor, whose contacts have no direction.
-      // Neither is passing through a one-way ground, see PreSolve().
+      // Bumping into the ground from below isn't landing. Neither is passing through a one-way ground, see PreSolve().
       if (feetFixture && groundFixture &&
           (!GameMap::isOneWayGround(*groundFixture) || isOnTopOfOneWayGround(*feetFixture, *groundFixture)) &&
-          (feetFixture->IsSensor() || Character::isSupportedByContact(*contact, *feetFixture))) {
+          Character::isSupportedByContact(*contact, *feetFixture)) {
         Character* c = reinterpret_cast<Character*>(feetFixture->GetUserData().pointer);
         c->landOnGround();
 
@@ -432,6 +430,12 @@ void WorldContactListener::PreSolve(b2Contact* contact, const b2Manifold* oldMan
     case category_bits::kFeet | category_bits::kPlatform: {
       b2Fixture* feetFixture = GetTargetFixture(category_bits::kFeet, fixtureA, fixtureB);
       b2Fixture* platform = GetTargetFixture(category_bits::kPlatform, fixtureA, fixtureB);
+
+      // The character has just jumped down from this platform, or from one nearby.
+      if (reinterpret_cast<const Character*>(feetFixture->GetUserData().pointer)->isDroppingDown()) {
+        contact->SetEnabled(false);
+        break;
+      }
 
       const auto& playerPos = feetFixture->GetBody()->GetPosition();
       const auto& platformPos = platform->GetBody()->GetPosition();

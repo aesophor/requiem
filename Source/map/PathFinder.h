@@ -61,7 +61,7 @@ class PathFinder final {
     float moveSpeed;              // max horizontal speed, on the ground and mid-air
     float feetRadius;             // the feet circle is the only solid fixture of a character
     float bodyHalfHeight;         // body center above the feet position
-    float dropThroughDuration;    // how long the feet stay non-solid after Character::jumpDown()
+    float dropThroughDuration;    // how long platforms stay non-solid after Character::jumpDown()
     float platformLandingOffset;  // a platform is solid iff body center y > platform center y + this,
                                   // and body center x is within the platform (WorldContactListener::PreSolve)
   };

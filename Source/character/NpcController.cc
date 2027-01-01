@@ -80,7 +80,7 @@ b2Vec2 getFeetPos(Character& character) {
 bool isFeetOnSurface(Character& character) {
   const b2Body* body = character.getBody();
   const b2Fixture* feetFixture = character.getFixtures()[Character::FixtureType::FEET];
-  if (!body || !feetFixture || feetFixture->IsSensor()) {
+  if (!body || !feetFixture || character.isDroppingDown()) {
     return false;
   }
 
@@ -870,12 +870,12 @@ bool NpcController::tryJump() {
   return body->GetLinearVelocity().y > kJumpedSpeedRatio * jumpSpeed;
 }
 
-// Returns true if the feet have really become non-solid.
+// Returns true if the Npc is really dropping through the platform.
 bool NpcController::tryJumpDown(const PathFinder& pathFinder, const PathFinder::Step& step) {
   const b2Fixture* feetFixture = _npc.getFixtures()[Character::FixtureType::FEET];
-  // If the feet are still non-solid from an earlier jumpDown(), wait for it
-  // to end, or we wouldn't get the full duration.
-  if (!feetFixture || feetFixture->IsSensor() || _nav.standingTimer < kMinStandTime ||
+  // If it's still dropping because of an earlier jumpDown(), wait for that to
+  // end, or we wouldn't get the full duration.
+  if (!feetFixture || _npc.isDroppingDown() || _nav.standingTimer < kMinStandTime ||
       !pathFinder.isPlatform(step.from)) {
     return false;
   }
@@ -884,7 +884,7 @@ bool NpcController::tryJumpDown(const PathFinder& pathFinder, const PathFinder::
   // hasn't flagged it (e.g. after a teleport).
   _npc.setOnPlatform(true);
   _npc.jumpDown();
-  return feetFixture->IsSensor();
+  return _npc.isDroppingDown();
 }
 
 // The real numbers of this character's body, see Character::jump(),
