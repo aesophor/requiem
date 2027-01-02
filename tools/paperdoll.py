@@ -1131,14 +1131,17 @@ def pick_view(recipe, view, tilt):
     return sprite
 
 
-def draw_headgear(anch, recipe):
+def draw_headgear(anch, recipe, key):
     """recipe: "rows" (text, drawn looking right), "colors", "at": [x, y] = the place in rows on the top of the skull
     (it may be outside of the drawing). "views": {"<view>[@<tilt>]": {"rows", "at"}} are more drawings with the same
     colors: view front (the default), away (the face is turned away, only its edge is seen) or back; tilt in degrees,
     positive = nods forward. Every tilt is made from what there is (see pick_view); draw "@20" and the like only
-    when that is not good enough."""
+    when that is not good enough.
+    "poses": [{"frames": ["idle/0-7"], "rows", "at"}, ...] are drawings for single frames, used as they are."""
     out = {}
-    rows, (ax, ay) = pick_view(recipe, anch.get('view', 'front'), anch.get('tilt', 0))
+    pose = next((p for p in recipe.get('poses', []) if key in touch_frames(p)), None)
+    rows, (ax, ay) = (pose['rows'], pose['at']) if pose else \
+        pick_view(recipe, anch.get('view', 'front'), anch.get('tilt', 0))
     for j, row in enumerate(rows):
         for i, ch in enumerate(row):
             if ch in recipe['colors']:
@@ -1282,6 +1285,10 @@ def check_recipe(path, r):
             if not re.fullmatch(r'(front|away|back)(@-?\d+)?', name):
                 bad(f'view "{name}" must be front, away or back, with an optional tilt like "away@-20"')
             drawing(d, f'view {name}: ')
+        for d in r.get('poses', []):
+            if not all(re.fullmatch(r'\w+/\d+(-\d+)?', f) for f in d.get('frames', [''])):
+                bad('poses: "frames" are names like "running/0" or "running/0-3"')
+            drawing(d, 'poses: ')
     elif r['slot'] == 'weapon' and not r.get('baked'):
         for k in ('length', 'bands', 'outline'):
             if k not in r:
@@ -1321,7 +1328,7 @@ def how_to_own(char, item):
 def load_recipe(name, char):
     """The recipe of an item as it is for this character. On top of Texture/item/equipment/<item>/paperdoll.json come its
     "characters": {"<c>": {...}} and then Texture/character/<c>/paperdoll/src/items/<item>.json, see merge().
-    With such a file the "anchors", "patches" and "plates.touch" of the shared recipe don't count: they name the frames
+    With such a file the "anchors", "patches", "poses" and "plates.touch" of the shared recipe don't count: they name the frames
     and pixels of another character.
     {"default": true} in there: the item looks like the piece that the character has on anyway, so it gets no layer."""
     path = name if name.endswith('.json') else os.path.join(ITEMS, name, 'paperdoll.json')
@@ -1331,7 +1338,7 @@ def load_recipe(name, char):
     own = own_file(char, os.path.basename(name)[:-5] if name.endswith('.json') else name)
     has_own = os.path.exists(own) and not os.path.samefile(own, path)
     if has_own:
-        for k in ('anchors', 'patches'):
+        for k in ('anchors', 'patches', 'poses'):
             r.pop(k, None)
         if r.get('plates'):
             r['plates'].pop('touch', None)
@@ -1406,7 +1413,7 @@ def item_layers(char, recipe, work, lost=None):
             if h and not h.get('hidden'):
                 # Hands in front of the face stay in front of the hat.
                 hide = {LABELS.index(l) for l in h.get('over', ['gauntlets'])}
-                pts = {q: c for q, c in draw_headgear(h, recipe).items()
+                pts = {q: c for q, c in draw_headgear(h, recipe, key).items()
                        if ulab.get(q) not in hide and q[1] <= h.get('floor', 9999)}
         else:
             pts = {} if glow and glow.plain or not recipe.get('own', True) else \

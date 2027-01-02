@@ -111,6 +111,8 @@ To try something destructive, copy `Resources/Texture` and set `PAPERDOLL_TEXTUR
 
 - Mirroring, quarter turns and small tilts are made from it. `views` holds more drawings: `away` (the face is turned
   from us), `back`, and a tilt such as `front@20` if the automatic one is not good enough.
+- `"poses": [{"frames": ["idle/0-7"], "at": [5, 0], "rows": [...]}]` is another drawing for the frames in which the face
+  sits elsewhere under the same hair. Compare idle with running: an open helm must show both eyes in both.
 - Layers can only add pixels. Headgear must be big enough to cover the hair it should hide.
 - Loose hair that sticks out of every hat: label it `headgear` in the overrides. It becomes the character's default
   `headgear.png`, is drawn as always, and disappears under any hat. Never for hair that lies over the body: the body has a
